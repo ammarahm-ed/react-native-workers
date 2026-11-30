@@ -46,6 +46,15 @@ and running it inline. This means:
 
 Just run your app normally (`react-native start` + run the app).
 
+## Web globals
+
+A worker has no `fetch`, `URL` or `AbortController` unless it asks for them: those
+come from React Native's `InitializeCore`, which a worker does not run. Import
+`@ammarahmed/react-native-workers/web-globals` in a worker that needs them, or set
+`withWorkers(config, { webGlobals: true })` to give every worker them. Either way
+the globals add about 180 KB of bytecode to the worker. See
+[Installation](../installation#web-globals).
+
 ## Release builds
 
 For release, there's no Metro server, so each worker bundle must be **built ahead

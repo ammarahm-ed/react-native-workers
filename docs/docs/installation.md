@@ -62,7 +62,7 @@ The shim provides what a worker can actually use — `Platform`, `NativeModules`
 throws on access with a message naming the export, rather than being silently
 `undefined`.
 
-Two options are available:
+Three options are available:
 
 ```js
 // Drops Blob/FormData/XMLHttpRequest/AppState/Linking for ~86 KB less per
@@ -71,7 +71,43 @@ withWorkers(config, { shim: 'minimal' });
 
 // Escape hatch: no shim at all, so workers embed the whole framework again.
 withWorkers(config, { shim: false });
+
+// Install fetch, URL, AbortController and the other web globals in every
+// worker (off by default; see below).
+withWorkers(config, { webGlobals: true });
 ```
+
+### Web globals
+
+The app's runtime gets `fetch`, `Headers`, `Request`, `Response`,
+`XMLHttpRequest`, `FormData`, `URL`, `URLSearchParams`, `AbortController`,
+`AbortSignal` and `WebSocket` from React Native's `InitializeCore`. A worker does
+not run `InitializeCore`, so none of them is a global there. A worker that needs
+one can import it from the shim (`XMLHttpRequest`, `FormData`), or ask for all of
+them with one import:
+
+```js
+import '@ammarahmed/react-native-workers/web-globals';
+
+const response = await fetch('https://example.com/data.json');
+```
+
+To have them in every worker without an import, turn them on in the Metro config:
+
+```js
+module.exports = withWorkers(config, { webGlobals: true });
+```
+
+They are off by default because the networking stack behind them is about
+180 KB of Hermes bytecode per worker; a worker that imports nothing stays at
+about 17 KB. With the option on, each worker is bundled through a small generated
+entry that installs the globals before the worker's own code runs, in the dev
+server and in release builds alike. Your app's own bundle is untouched.
+
+The networking globals go through the `Networking` and `WebSocket` native
+modules, so the worker must be created with `nativeModules: true`. `Blob`,
+`File` and `FileReader` are not installed: a worker has no `BlobModule`, so use
+[`SharedBuffer`](./shared-data/shared-buffer) for binary data.
 
 Worker graphs are tagged with a custom resolver option that the dev server and
 the release CLI both set, so a worker bundles identically in development and in

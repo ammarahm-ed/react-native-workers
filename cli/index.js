@@ -27,6 +27,7 @@ const path = require('path');
 const { execFileSync } = require('child_process');
 
 const { journalPath } = require('../shared/journal');
+const { ensureWrapper } = require('../shared/workerEntry');
 
 const PACKAGE_NAME = '@ammarahmed/react-native-workers';
 
@@ -706,6 +707,10 @@ async function main() {
 
   // 3. Build each worker to <out>/<assetName> (+ .map). Any failure is fatal.
   const manifest = {};
+  // The output folder is shipped whole by the desktop hook, so a bundle from a
+  // worker that has since been removed must not be left in it.
+  fs.rmSync(path.join(outDir, 'workers'), { recursive: true, force: true });
+
   for (const entry of entries) {
     const assetName = workerAssetName(entry.id);
     const bundleOutput = path.join(outDir, assetName);
@@ -720,7 +725,8 @@ async function main() {
           platform: args.platform,
           dev: args.dev,
           minify: args.minify,
-          entryFile: entry.absPath,
+          // The wrapper installs the web globals, then loads the worker.
+          entryFile: ensureWrapper(projectRoot, entry.id, entry.absPath),
           bundleOutput,
           sourcemapOutput,
           sourcemapUseAbsolutePath: false,
@@ -822,8 +828,50 @@ if (require.main === module) {
   });
 }
 
-// Exported for testing / programmatic use.
-module.exports = {
+/**
+ * Bundle hook for react-native-gpui (`platforms.desktop.bundleHook`): builds the
+ * worker bundles a release app needs and hands back the folder to ship. The
+ * desktop CLI runs it after the app's own bundle is built, so a release build
+ * needs no extra step. It runs this same script, as a command, so a desktop
+ * release is bundled exactly as the other platforms are.
+ */
+async function bundleWorkers({
+  projectRoot,
+  bundleDir,
+  entryFile,
+  metroConfig,
+}) {
+  const args = [
+    __filename,
+    '--platform',
+    'desktop',
+    '--out',
+    bundleDir,
+    '--project-root',
+    projectRoot,
+  ];
+  if (entryFile) args.push('--entry-file', entryFile);
+  if (metroConfig) args.push('--config', metroConfig);
+  execFileSync(process.execPath, args, { stdio: 'inherit', cwd: projectRoot });
+
+  const workers = path.join(bundleDir, 'workers');
+  if (!fs.existsSync(workers)) return [];
+  // The folder is shipped whole. A source map describes the JavaScript before
+  // it was compiled to bytecode, so it is no use in the app and as large as the
+  // bundle's source: keep it beside the build, out of the package.
+  const maps = path.join(bundleDir, 'workers-sourcemaps');
+  fs.mkdirSync(maps, { recursive: true });
+  for (const name of fs.readdirSync(workers)) {
+    if (name.endsWith('.map')) {
+      fs.renameSync(path.join(workers, name), path.join(maps, name));
+    }
+  }
+  return [workers];
+}
+
+// The module is the desktop bundle hook, which the desktop CLI calls as a
+// function. The rest is exported for testing / programmatic use.
+module.exports = Object.assign(bundleWorkers, {
   workerAssetName,
   parseArgs,
   readJournal,
@@ -831,4 +879,4 @@ module.exports = {
   resolveEntry,
   toEntryId,
   main,
-};
+});
