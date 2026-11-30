@@ -9,6 +9,11 @@ export default mergeConfig(
   defineConfig(desktopPreset),
   defineConfig({
     root: projectRoot,
-    test: { include: ['desktop/e2e/**/*.e2e.ts'], fileParallelism: false },
+    test: {
+      // teardown.e2e.ts is run by hand against its own bundle (see the file).
+      include: ['desktop/e2e/**/*.e2e.ts'],
+      exclude: ['desktop/e2e/teardown.e2e.ts', '**/node_modules/**'],
+      fileParallelism: false,
+    },
   })
 );
