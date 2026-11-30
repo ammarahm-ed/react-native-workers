@@ -7,5 +7,8 @@ self.onmessage = (event: { data: unknown }) => {
     echo: event.data,
     timers: typeof setTimeout,
     promises: typeof Promise,
+    fetch: typeof (globalThis as any).fetch,
+    URL: typeof (globalThis as any).URL,
+    AbortController: typeof (globalThis as any).AbortController,
   });
 };

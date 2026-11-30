@@ -13,4 +13,5 @@ config.resolver.unstable_conditionNames = [
   'ammarahmed-react-native-workers-source',
 ];
 
-module.exports = withWorkers(config);
+// The workers' tests use fetch, URL and the rest without importing them.
+module.exports = withWorkers(config, { webGlobals: true });

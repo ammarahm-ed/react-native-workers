@@ -5,23 +5,24 @@
   "scripts": {
     "start": "react-native start",
     "desktop": "react-native run-desktop",
-    "test:e2e": "vitest run --config desktop/vitest.e2e.config.ts"
+    "test:e2e": "vitest run --config desktop/vitest.e2e.config.ts",
+    "test:e2e:teardown": "vitest run --config desktop/vitest.e2e.config.ts --exclude '' desktop/e2e/teardown.e2e.ts"
   },
   "dependencies": {
     "@ammarahmed/react-native-workers": "file:..",
-    "@react-native-gpui/codegen": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/codegen",
-    "@react-native-gpui/core": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/core",
-    "@react-native-gpui/hermes": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/hermes",
+    "@react-native-gpui/codegen": "0.87.0-alpha.2",
+    "@react-native-gpui/core": "0.87.0-alpha.6",
+    "@react-native-gpui/hermes": "0.87.0-alpha.2",
     "react": "19.2.3",
     "react-native": "0.87.1",
-    "@react-native-gpui/cli": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/cli"
+    "@react-native-gpui/cli": "0.87.0-alpha.6"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",
     "@babel/preset-env": "^7.25.3",
     "@babel/runtime": "^7.25.0",
     "@react-native-community/cli": "20.2.0",
-    "@react-native-gpui/testing": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/testing",
+    "@react-native-gpui/testing": "0.87.0-alpha.3",
     "@react-native/babel-preset": "0.87.1",
     "@react-native/metro-config": "0.87.1",
     "@types/react": "^19.2.0",
@@ -29,10 +30,10 @@
     "vitest": "^3.2.4"
   },
   "overrides": {
-    "@react-native-gpui/codegen": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/codegen",
-    "@react-native-gpui/core": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/core",
-    "@react-native-gpui/hermes": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/hermes",
-    "@react-native-gpui/cli": "file:/Users/ammarahmed/Work/react-native-gpui-desktop-native-modules/packages/cli"
+    "@react-native-gpui/codegen": "0.87.0-alpha.2",
+    "@react-native-gpui/core": "0.87.0-alpha.6",
+    "@react-native-gpui/hermes": "0.87.0-alpha.2",
+    "@react-native-gpui/cli": "0.87.0-alpha.6"
   },
   "engines": {
     "node": ">= 22.11.0"

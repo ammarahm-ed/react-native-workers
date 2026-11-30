@@ -33,6 +33,18 @@ test('every worker check passes: start, messages both ways, transfer, terminate,
   const failures = lines.filter((line) => line.startsWith('FAIL - '));
   expect(failures).toEqual([]);
   expect(lines).toContain('PASS');
+  // The desktop checks for the network and native modules ran and passed, not
+  // just failed to fail.
+  for (const name of [
+    'a worker makes a request with XMLHttpRequest and fetch',
+    'a worker calls the app native modules',
+    'a worker reports a failed WebSocket connection',
+    'a worker from its own file answers',
+    'worker fetch completes while the app JS thread is blocked',
+    'networking events stay in the runtime that made the request',
+  ]) {
+    expect(lines.some((line) => line.startsWith(`ok - desktop: ${name}`))).toBe(true);
+  }
   // Every suite ran: the conformance suite alone has dozens of checks.
   expect(
     lines.filter((line) => line.startsWith('ok - ')).length
