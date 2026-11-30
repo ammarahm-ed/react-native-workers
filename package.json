@@ -14,6 +14,7 @@
     "./cli": "./cli/index.js",
     "./package.json": "./package.json",
     "./metro": "./metro/index.js",
+    "./web-globals": "./worker-shim/web-globals.js",
     "./app.plugin.js": "./app.plugin.js",
     "./scripts/*": "./scripts/*",
     "./android/worker-bundles.gradle": "./android/worker-bundles.gradle"

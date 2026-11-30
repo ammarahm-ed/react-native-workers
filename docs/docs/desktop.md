@@ -52,6 +52,21 @@ visible, as on iOS and Android. Modules that belong to the main runtime or the
 UI (`UIManager`, `AccessibilityInfo`, `BlobModule` and so on) are never served
 to a worker.
 
+The modules a worker gets include `Networking`, `WebSocket`, `AppState`,
+`DeviceInfo` and `PlatformConstants`, each made for the worker, so a request's
+events return on the worker's own thread.
+
+## `fetch` and the web globals
+
+A worker has none of the web globals (`fetch`, `URL`, `AbortController`,
+`WebSocket` and the rest) unless it asks for them, as on mobile. Import
+`@ammarahmed/react-native-workers/web-globals`, or turn them on for every worker
+with `withWorkers(config, { webGlobals: true })` in `desktop/metro.config.js`.
+See [Installation](./installation#web-globals).
+
+They go through the `Networking` and `WebSocket` modules, so the worker needs
+`nativeModules: true`.
+
 ## What is different from mobile
 
 - **UI workers** (`UIWorker`) use the app's main thread through a desktop scheduler. They are implemented but have not been run on desktop yet.
