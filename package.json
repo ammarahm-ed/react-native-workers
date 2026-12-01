@@ -20,7 +20,7 @@
     "./android/worker-bundles.gradle": "./android/worker-bundles.gradle"
   },
   "bin": {
-    "rn-workers-bundle": "./cli/index.js"
+    "rn-workers-bundle": "cli/index.js"
   },
   "files": [
     "src",
