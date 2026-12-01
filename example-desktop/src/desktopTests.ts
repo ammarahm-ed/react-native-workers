@@ -105,10 +105,18 @@ export async function runDesktopTests(): Promise<Result[]> {
     const reply = once<{ appearance: string }>(worker);
     worker.postMessage(1);
     const answer = await reply;
-    push('a worker without nativeModules gets no platform modules', answer.appearance === 'none', answer);
+    push(
+      'a worker without nativeModules gets no platform modules',
+      answer.appearance === 'none',
+      answer
+    );
     worker.terminate();
   } catch (error) {
-    push('a worker without nativeModules gets no platform modules', false, String(error));
+    push(
+      'a worker without nativeModules gets no platform modules',
+      false,
+      String(error)
+    );
   }
 
   try {
@@ -131,13 +139,19 @@ export async function runDesktopTests(): Promise<Result[]> {
     );
     worker.terminate();
   } catch (error) {
-    push('a worker makes a request with XMLHttpRequest and fetch', false, String(error));
+    push(
+      'a worker makes a request with XMLHttpRequest and fetch',
+      false,
+      String(error)
+    );
   }
 
   try {
     // A worker's fetch does not touch the app's JS thread: pin the thread while
     // the request is in flight and the response must still land during the pin.
-    const worker = new Worker('./workers/netisolation', { nativeModules: true });
+    const worker = new Worker('./workers/netisolation', {
+      nativeModules: true,
+    });
     const result = await new Promise<Record<string, number | boolean | string>>(
       (resolve) => {
         const timer = setTimeout(() => resolve({ timeout: true }), 15000);
@@ -172,7 +186,11 @@ export async function runDesktopTests(): Promise<Result[]> {
     );
     worker.terminate();
   } catch (error) {
-    push('worker fetch completes while the app JS thread is blocked', false, String(error));
+    push(
+      'worker fetch completes while the app JS thread is blocked',
+      false,
+      String(error)
+    );
   }
 
   try {
@@ -204,7 +222,10 @@ export async function runDesktopTests(): Promise<Result[]> {
       appSeen = 0;
       await (await fetch(url)).text();
       await settle();
-      const appRequest = { app: appSeen, worker: (await ask({ cmd: 'counts' })).seen };
+      const appRequest = {
+        app: appSeen,
+        worker: (await ask({ cmd: 'counts' })).seen,
+      };
 
       // The worker's request: counted by the worker, never by the app.
       appSeen = 0;
@@ -226,7 +247,11 @@ export async function runDesktopTests(): Promise<Result[]> {
       worker.terminate();
     }
   } catch (error) {
-    push('networking events stay in the runtime that made the request', false, String(error));
+    push(
+      'networking events stay in the runtime that made the request',
+      false,
+      String(error)
+    );
   }
 
   try {
@@ -246,7 +271,11 @@ export async function runDesktopTests(): Promise<Result[]> {
     );
     worker.terminate();
   } catch (error) {
-    push('a worker reports a failed WebSocket connection', false, String(error));
+    push(
+      'a worker reports a failed WebSocket connection',
+      false,
+      String(error)
+    );
   }
 
   try {

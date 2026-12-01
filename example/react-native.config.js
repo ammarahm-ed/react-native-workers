@@ -29,6 +29,27 @@ module.exports = {
         },
       },
     },
+    // Example-only stand-in for a third-party native library that provides its own
+    // transferable types (cpp/public/rn_transferable.h). It vendors the header and
+    // nothing else of this library.
+    'fake-transferables': {
+      root: path.join(__dirname, '..', 'example-modules', 'fake-transferables'),
+      platforms: {
+        ios: {},
+        android: {
+          sourceDir: path.join(
+            __dirname,
+            '..',
+            'example-modules',
+            'fake-transferables',
+            'android'
+          ),
+          packageImportPath:
+            'import com.faketransferables.FakeTransferablesPackage;',
+          packageInstance: 'new FakeTransferablesPackage()',
+        },
+      },
+    },
     [pkg.name]: {
       root: path.join(__dirname, '..'),
       platforms: {

@@ -2,7 +2,7 @@
 
 #include "../bindings/WorkerExpoModules.h"
 #include "../bindings/WorkerGlobalScope.h"
-#include "../bindings/WorkerPrelude.h"
+#include "../bindings/WorkerPorts.h"
 #include "../bindings/WorkerThreads.h"
 #include "../bindings/WorkerTurboModules.h"
 #include "../runtime/HermesWorkerHost.h"
@@ -56,7 +56,9 @@ Worker::Worker(
       nativeModules_(nativeModules),
       inspectable_(inspectable) {}
 
-Worker::~Worker() = default;
+Worker::~Worker() {
+  unregisterPortRuntime(portRuntime_);
+}
 
 WorkerHooks Worker::makeHooks(const std::string& sourceUrl) {
   WorkerHooks h;
@@ -118,15 +120,19 @@ void Worker::start(std::string code, std::string sourceUrl) {
   // per-worker TurboModule manager lifetime via retain().
   WorkerRuntimeHost* host = host_.get();
   auto workerInvoker = host_->callInvoker();
+  // Registered here, on the host thread, so a port can be sent to this worker
+  // (and closed if it never starts) before its thread is up.
+  portRuntime_ = registerPortRuntime(workerInvoker);
+  uint32_t portRuntime = portRuntime_;
   WorkerHooks hooks = makeHooks(url);
   bool nativeModules = nativeModules_;
   host_->start(
-      kWorkerPrelude,
       std::move(code),
       url,
-      [host, workerInvoker, hooks = std::move(hooks), nativeModules](
-          Runtime& rt) {
+      [host, workerInvoker, hooks = std::move(hooks), nativeModules,
+       portRuntime](Runtime& rt) {
         installWorkerGlobalScope(rt, hooks);
+        installPortBindings(rt, portRuntime);
         // Native modules (incl. nested Worker creation) available in the worker.
         // The heavy platform (Java/ObjC) manager is only built when opted in; its
         // cleanup runs on the worker thread before the runtime is destroyed.
@@ -184,7 +190,7 @@ void Worker::start(std::string code, std::string sourceUrl) {
         // right before it is destroyed: drop this worker's store/value
         // subscriptions (so no stale callback lingers), then invalidate the
         // platform TurboModule manager.
-        host->setPreDestroy([storeCleanup = std::move(storeCleanup),
+        host->setPreDestroy([portRuntime, storeCleanup = std::move(storeCleanup),
                              valueCleanup = std::move(valueCleanup),
                              tmCleanup = std::move(tmCleanup),
                              threadsCleanup = std::move(threadsCleanup),
@@ -192,6 +198,8 @@ void Worker::start(std::string code, std::string sourceUrl) {
           // Threads first: stop foreign threads from entering this runtime
           // before anything else is torn down under them.
           if (threadsCleanup) threadsCleanup();
+          // Close the ports this runtime still owns and tell their peers.
+          unregisterPortRuntime(portRuntime);
           if (storeCleanup) storeCleanup(rt);
           if (valueCleanup) valueCleanup(rt);
           // Release the per-worker Expo AppContext (Android) before the TurboModule
@@ -207,18 +215,28 @@ void Worker::deliverToWorker(Message message) {
   if (!host_) return;
   auto shared = std::make_shared<Message>(std::move(message));
   host_->post([shared](Runtime& rt) {
+    // What was rebuilt from the transfer list (a MessageEvent's `ports` among it),
+    // handed to the dispatcher, or, if the message fails, back to be disposed of.
+    std::vector<Value> transferred;
+    Value v = Value::undefined();
     try {
-      Value v = decode(rt, *shared);
-      rt.global()
-          .getPropertyAsFunction(rt, "__rnworkersDispatchMessage")
-          .call(rt, std::move(v));
+      v = decode(rt, *shared, &transferred);
     } catch (...) {
       try {
         rt.global()
             .getPropertyAsFunction(rt, "__rnworkersDispatchMessageError")
-            .call(rt);
+            .call(rt, transferredArray(rt, transferred));
       } catch (...) {
       }
+      return;
+    }
+    // Only a failure to rebuild the message is a messageerror: what the handlers
+    // do is theirs, and the ports they were given are not taken back.
+    try {
+      rt.global()
+          .getPropertyAsFunction(rt, "__rnworkersDispatchMessage")
+          .call(rt, std::move(v), transferredArray(rt, transferred));
+    } catch (...) {
     }
   });
 }
@@ -255,6 +273,9 @@ void Worker::deliverJsonToWorker(std::string json) {
 }
 
 void Worker::terminate() {
+  // Before the thread winds down, so a port sent to this worker from now on is
+  // closed at once instead of waiting for it to finish.
+  unregisterPortRuntime(portRuntime_);
   if (host_) host_->requestShutdown(/*immediate=*/true);
 }
 

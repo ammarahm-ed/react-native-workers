@@ -5,10 +5,19 @@
 get_filename_component(_workers_root "${CMAKE_CURRENT_LIST_DIR}/.." ABSOLUTE)
 set(_workers_cpp "${_workers_root}/cpp")
 
+# Release builds compile the injected scripts to bytecode with the app's own
+# hermesc (@react-native-gpui/hermes); the header lands in the build directory.
+include("${_workers_cpp}/prelude/PreludeBytecode.cmake")
+rnworkers_prelude_bytecode(_workers_prelude_dir
+  PLATFORM desktop
+  PROJECT_ROOT "${RN_GPUI_PROJECT_ROOT}")
+
 set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_SOURCES
   "${_workers_cpp}/ReactNativeWorkersImpl.cpp"
   "${_workers_cpp}/api/NativeWorkers.cpp"
   "${_workers_cpp}/core/MessageCodec.cpp"
+  "${_workers_cpp}/core/InjectedScript.cpp"
+  "${_workers_cpp}/core/TransferableRegistry.cpp"
   "${_workers_cpp}/core/SharedBuffer.cpp"
   "${_workers_cpp}/core/SharedStore.cpp"
   "${_workers_cpp}/core/SharedValue.cpp"
@@ -25,11 +34,13 @@ set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_SOURCES
   "${_workers_cpp}/bindings/WorkerBlobCollector.cpp"
   "${_workers_cpp}/bindings/WorkerExpoModules.cpp"
   "${_workers_cpp}/bindings/WorkerGlobalScope.cpp"
+  "${_workers_cpp}/bindings/WorkerPorts.cpp"
   "${_workers_cpp}/bindings/WorkerThreads.cpp"
   "${_workers_cpp}/bindings/WorkerTurboModules.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/cpp/GpuiWorkersModule.cpp"
   "${CMAKE_CURRENT_LIST_DIR}/cpp/WorkerTurboModulesDesktop.cpp")
 set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_INCLUDE_DIRS
+  "${_workers_prelude_dir}"
   "${_workers_cpp}"
   "${CMAKE_CURRENT_LIST_DIR}/cpp")
 set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_DEFINITIONS

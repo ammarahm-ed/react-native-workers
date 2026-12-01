@@ -5,7 +5,9 @@
  */
 declare const self: any;
 
-const { DeviceEventEmitter } = require('react-native') as { DeviceEventEmitter: any };
+const { DeviceEventEmitter } = require('react-native') as {
+  DeviceEventEmitter: any;
+};
 
 const EVENTS = [
   'didReceiveNetworkResponse',

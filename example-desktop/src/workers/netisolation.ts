@@ -24,6 +24,11 @@ self.onmessage = async (event: { data: { ping?: boolean; url?: string } }) => {
       completedAt: Date.now(),
     });
   } catch (error) {
-    self.postMessage({ ok: false, error: String(error), startedAt, completedAt: Date.now() });
+    self.postMessage({
+      ok: false,
+      error: String(error),
+      startedAt,
+      completedAt: Date.now(),
+    });
   }
 };

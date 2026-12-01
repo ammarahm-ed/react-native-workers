@@ -82,6 +82,8 @@ Make sure your code passes TypeScript:
 yarn typecheck
 ```
 
+The JS that native code injects into runtimes (the worker prelude, `src/ports.ts` built into it, two small guards) lives in `cpp/prelude/`. After editing it, or `src/ports.ts`, run `node scripts/gen-prelude.js`; `yarn typecheck` fails while the generated files are stale. Release builds compile these scripts to Hermes bytecode during the app's native build, with the app's own `hermesc` (`scripts/prelude-bytecode.js`: an iOS script phase, and CMake on Android and desktop), so the bytecode always matches the Hermes it runs on. It never fails a build: without a compiler, or in a debug build, the scripts run from source. See `cpp/prelude/README.md`.
+
 To check for linting errors, run the following:
 
 ```sh

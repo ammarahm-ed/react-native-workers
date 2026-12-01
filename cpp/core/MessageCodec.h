@@ -2,6 +2,8 @@
 
 #include <jsi/jsi.h>
 
+#include "../public/rn_transferable.h"
+
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -29,7 +31,24 @@ struct Message {
   // copied. The receiver wraps each one in an ArrayBuffer of its own runtime, so
   // both sides end up viewing one allocation and nothing is copied at any size.
   std::vector<std::shared_ptr<jsi::MutableBuffer>> transfers;
+  // Native objects of other libraries (cpp/public/rn_transferable.h) that travel
+  // with the message: one payload per object, which owns the native resource. They
+  // are freed with the message however it ends (delivered, dropped, the receiving
+  // runtime gone, undecodable), on whichever thread lets go of it last.
+  struct TransferablePayload {
+    const RNTransferable* provider = nullptr;
+    RNTransferablePayload payload;
+  };
+  std::vector<TransferablePayload> transferables;
+  // Indices into `transferables` of the objects that came from the transfer list,
+  // in its order. The receiver rebuilds these first, in this order, even when the
+  // data does not mention them (a MessageEvent lists the ports it was sent).
+  std::vector<uint32_t> transferred;
 };
+
+// The JS error to throw for `error`: an Error named "DataCloneError", as the
+// spec's postMessage throws.
+jsi::JSError makeDataCloneError(jsi::Runtime& rt, const DataCloneError& error);
 
 // Encode a value from `rt`. Throws DataCloneError on unsupported types.
 Message encode(jsi::Runtime& rt, const jsi::Value& value);
@@ -65,6 +84,18 @@ extern const char* const kTransferableIdProp;
 
 // Rehydrate a message into `rt`.
 jsi::Value decode(jsi::Runtime& rt, const Message& message);
+
+// As above, and `transferred` receives the objects rebuilt from the transfer list
+// (Message::transferred), in its order, whether or not the data refers to them,
+// and even when decoding then fails: a MessageEvent's `ports` are among them, and
+// a caller that cannot deliver the message hands them back to be disposed of.
+jsi::Value decode(
+    jsi::Runtime& rt,
+    const Message& message,
+    std::vector<jsi::Value>* transferred);
+
+// `values` as a JS array.
+jsi::Array transferredArray(jsi::Runtime& rt, const std::vector<jsi::Value>& values);
 
 // Convert a message to a JSON string (for the native worker bridge). Binary and
 // back-references become null; used where no jsi::Runtime is available.

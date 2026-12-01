@@ -1,0 +1,6 @@
+{
+  "name": "fake-transferables",
+  "version": "0.0.0",
+  "private": true,
+  "description": "A stand-in for a third-party JSI library (think react-native-skia). It vendors cpp/public/rn_transferable.h and nothing else of react-native-workers: it neither links against it nor depends on it."
+}

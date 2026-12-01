@@ -58,6 +58,7 @@ class Worker {
   bool ui_;
   bool nativeModules_;
   bool inspectable_;
+  uint32_t portRuntime_ = 0;
   std::unique_ptr<WorkerRuntimeHost> host_;
 };
 

@@ -113,6 +113,104 @@ See [Hacks & compatibility seams](/docs/compat-seams#simulated-arraybuffer-trans
 for why this is shaped the way it is and what would remove it.
 :::
 
+## Transferables from other libraries
+
+`MessagePort` is one of the types any native library can let travel through
+`postMessage`, over a worker channel or a port. A library vendors one header and
+registers its types; the codec then moves them wherever they sit in the data, and
+frees their native resources if a message is dropped. See
+[Transferables for native libraries](./transferables).
+
+## `MessageChannel` and `MessagePort`
+
+`MessageChannel` and `MessagePort` work as they do on the web, in the app and in
+every worker, so a channel is a private line between two places that you can pass
+around:
+
+```js
+const { port1, port2 } = new MessageChannel();
+
+// Give one end to a worker; keep the other.
+worker.postMessage({ job: 'resize', reply: port2 }, [port2]);
+
+port1.onmessage = (event) => console.log('done', event.data);
+```
+
+```js
+// In the worker
+self.onmessage = ({ data }) => {
+  data.reply.postMessage({ width: 100 }); // reaches port1 in the app
+};
+```
+
+- A port must be in the **transfer list** to be sent, and the one you sent can no
+  longer be used by the sender. It can sit anywhere in the data (plain objects,
+  arrays, `Map`s, `Set`s, class instances) and arrives in `event.ports` too, in
+  the order of the transfer list, even if the data does not mention it. A port
+  that is in the data but not in the transfer list fails the send.
+- `postMessage` on a port takes the same data and transfer list as on a worker.
+- Messages are queued until `port.start()` or `port.onmessage = …` is used.
+  `addEventListener('message')` alone does not start a port, as on the web.
+- A port can be sent on again, to another worker or back, and keeps its
+  messages. A port can also be sent through another port, so two workers can set
+  up as many channels between them as they like.
+- Messages on a port go **straight to the runtime that has the other end**, on
+  that runtime's own thread. Two workers talking over a channel never touch the
+  app's JS thread: it can be busy or blocked and they carry on.
+- Ports work in **nested workers** too (a worker created inside a worker): send a
+  port to a child or receive one from it exactly as the app does.
+
+### Closing and cleanup
+
+- `port.close()` closes both ends. What was already sent is still delivered to the
+  other end, which then gets a `close` event.
+- A port is closed for you when its worker is terminated or ends, and when a
+  message carrying it can't be delivered (a port sent to a worker that has gone
+  is closed at once, and so is its other end).
+- A port you are listening on (`onmessage`, or `start()`) stays alive until it is
+  closed, even when nothing else refers to it (a browser would collect an
+  unreachable pair; here a listening port is kept so its handler can still be
+  called): call `close()` when you are done. A port you aren't listening on is
+  closed by garbage collection once nothing refers to it.
+
+- A message that carries a port, delivered to a shared `UIWorker` with several
+  handles, gives the port to the first handle only; the others see it closed.
+
+## Using Comlink
+
+[Comlink](https://github.com/GoogleChromeLabs/comlink) works as it does in the
+browser, with no adapter. Call `Comlink.wrap` on the `Worker` and
+`Comlink.expose` in the worker file:
+
+```js
+// app
+import * as Comlink from 'comlink';
+import { Worker } from '@ammarahmed/react-native-workers';
+
+const api = Comlink.wrap(new Worker('./workers/api'));
+console.log(await api.add(1, 2));
+```
+
+```js
+// workers/api.js
+import * as Comlink from 'comlink';
+
+Comlink.expose({ add: (a, b) => a + b });
+```
+
+Calls, property get and set, errors (with their name and message), returned
+promises and transferred buffers all work, and so does everything that needs a
+`MessageChannel`: `Comlink.proxy(callback)`, `new api.SomeClass()`, objects
+returned with `Comlink.proxy()`, `Comlink.createEndpoint` and passing a
+`MessagePort` as an argument.
+
+Comlink objects holding a proxy are cleaned up by `FinalizationRegistry` in a
+browser. A runtime without it needs an explicit `api[Comlink.releaseProxy]()`
+when you are done with a remote object or callback.
+
+In TypeScript, `new MessageChannel()` needs the `DOM` lib (or your own
+declaration) if your `tsconfig` has neither; Comlink itself does not.
+
 ## Message ordering & buffering
 
 - Messages are delivered **in order** (FIFO).

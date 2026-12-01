@@ -281,6 +281,10 @@ class SharedValueHandle : public HostObject {
 
 } // namespace
 
+bool isSharedValueHandle(Runtime& rt, const Object& obj) {
+  return obj.isHostObject<SharedValueHandle>(rt);
+}
+
 std::function<void(Runtime&)> installSharedValue(
     Runtime& rt,
     RuntimePoster poster) {

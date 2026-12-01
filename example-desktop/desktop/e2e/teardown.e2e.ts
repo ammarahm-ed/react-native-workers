@@ -3,8 +3,8 @@ import { afterAll, beforeAll, expect, test } from 'vitest';
 import { launchApp, type DesktopApp } from '@react-native-gpui/testing';
 
 // Measures what is left of the process after many workers were created and
-// terminated. Run it by hand against a bundle built from teardown.js:
-//   RN_GPUI_TEST_BINARY=... RN_GPUI_TEST_BUNDLE=<teardown bundle> npx vitest run ... teardown
+// terminated. Not part of `npm run test:e2e`; run it with
+//   npm run test:e2e:teardown
 let app: DesktopApp;
 
 beforeAll(async () => {
@@ -22,16 +22,29 @@ const phase = async () => {
 
 const pid = () =>
   Number(
-    execFileSync('pgrep', ['-n', '-f', process.env.RN_GPUI_TEST_BINARY ?? 'workers-desktop-example'], {
-      encoding: 'utf8',
-    }).trim(),
+    execFileSync(
+      'pgrep',
+      [
+        '-n',
+        '-f',
+        process.env.RN_GPUI_TEST_BINARY ?? 'workers-desktop-example',
+      ],
+      {
+        encoding: 'utf8',
+      }
+    ).trim()
   );
 
 const sample = (process_: number) => {
-  const threads = execFileSync('ps', ['-M', '-p', String(process_)], { encoding: 'utf8' })
-    .trim()
-    .split('\n').length - 1;
-  const rss = Number(execFileSync('ps', ['-o', 'rss=', '-p', String(process_)], { encoding: 'utf8' }).trim());
+  const threads =
+    execFileSync('ps', ['-M', '-p', String(process_)], { encoding: 'utf8' })
+      .trim()
+      .split('\n').length - 1;
+  const rss = Number(
+    execFileSync('ps', ['-o', 'rss=', '-p', String(process_)], {
+      encoding: 'utf8',
+    }).trim()
+  );
   return { threads, rssMb: Math.round(rss / 1024) };
 };
 
@@ -50,6 +63,9 @@ test('threads and memory after 200 create/terminate cycles, twice', async () => 
     await new Promise((resolve) => setTimeout(resolve, 300));
   }
   const peak: number[] = [];
-  require('node:fs').writeFileSync('/tmp/teardown-result.json', JSON.stringify({ seen, peak }, null, 1));
+  require('node:fs').writeFileSync(
+    '/tmp/teardown-result.json',
+    JSON.stringify({ seen, peak }, null, 1)
+  );
   expect(Object.keys(seen)).toEqual(wanted);
 });

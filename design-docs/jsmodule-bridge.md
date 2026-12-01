@@ -248,7 +248,7 @@ new native threads or blocking primitives:
 
 The same ~120-line endpoint runs on both sides: [`src/bridge.ts`](../src/bridge.ts)
 (host, typed) and a hand-written mirror in the worker prelude
-([`cpp/bindings/WorkerPrelude.h`](../cpp/bindings/WorkerPrelude.h)).
+([`cpp/prelude/`](../cpp/prelude/README.md)).
 
 ## Wire protocol
 

@@ -5,6 +5,7 @@
 
 #include "api/NativeWorkers.h"
 #include "bindings/WorkerGlobalScope.h"
+#include "bindings/WorkerPorts.h"
 #include "core/MessageCodec.h"
 #include "core/SharedBuffer.h"
 #include "core/SharedStore.h"
@@ -86,6 +87,7 @@ ReactNativeWorkersImpl::ReactNativeWorkersImpl(
 }
 
 ReactNativeWorkersImpl::~ReactNativeWorkersImpl() {
+  if (ownsPortRuntime_) workers::unregisterPortRuntime(portRuntime_);
   // Tear down all runtimes off-thread on module destruction (e.g. app reload).
   for (auto& entry : runtimes_) {
     entry.second->terminate();
@@ -123,11 +125,19 @@ bool ReactNativeWorkersImpl::install(jsi::Runtime& rt) {
                                        : workers::encode(rt, args[1]);
               it->second->deliverToWorker(std::move(msg));
             } catch (const DataCloneError& e) {
-              throw JSError(rt, e.what());
+              throw workers::makeDataCloneError(rt, e);
             }
             return Value::undefined();
           }));
   workers::installStructuredClone(rt);
+  // Ports: this runtime takes part in the process-wide port router. A worker
+  // that hosts children was registered when it started; the app registers here.
+  portRuntime_ = workers::portRuntimeOf(rt);
+  if (portRuntime_ == 0) {
+    portRuntime_ = workers::registerPortRuntime(jsInvoker_);
+    ownsPortRuntime_ = true;
+    workers::installPortBindings(rt, portRuntime_);
+  }
   // SharedStore: schedule watcher callbacks on the host JS thread.
   auto hostInvoker = jsInvoker_;
   workers::installSharedStore(
@@ -263,7 +273,13 @@ double ReactNativeWorkersImpl::createWorkerImpl(
   // and the runtime share that id.
   uint32_t runtimeId = connId;
   auto worker = std::make_shared<Worker>(
-      runtimeId, std::move(name), 256, this, ui, nativeModules, inspectable);
+      runtimeId,
+      std::move(name),
+      256,
+      this,
+      ui,
+      nativeModules,
+      inspectable);
   runtimes_[runtimeId] = worker;
   runtimeConnections_[runtimeId] = {connId};
   connRuntime_[connId] = runtimeId;
@@ -476,13 +492,12 @@ void ReactNativeWorkersImpl::deliverMessage(
     if (!deliver.isObject() || !deliver.asObject(rt).isFunction(rt)) return;
     jsi::Function fn = deliver.asObject(rt).asFunction(rt);
     for (uint32_t connId : it->second) {
+      // What was rebuilt from the transfer list (the event's `ports` among it):
+      // passed on with the message, or handed back if the message fails.
+      std::vector<Value> transferred;
+      Value v = Value::undefined();
       try {
-        Value v = workers::decode(rt, *shared);
-        fn.call(
-            rt,
-            Value(static_cast<double>(connId)),
-            String::createFromUtf8(rt, "message"),
-            std::move(v));
+        v = workers::decode(rt, *shared, &transferred);
       } catch (const std::exception& e) {
         // A payload the HOST runtime cannot rebuild (an unknown TypedArray
         // subclass name, an Error whose `name` is not a constructible global)
@@ -495,11 +510,25 @@ void ReactNativeWorkersImpl::deliverMessage(
               rt,
               Value(static_cast<double>(connId)),
               String::createFromUtf8(rt, "messageerror"),
-              Value::undefined());
+              Value::undefined(),
+              workers::transferredArray(rt, transferred));
         } catch (...) {
         }
+        continue;
       } catch (...) {
         reportHostDeliveryFailure(rt, "unknown error");
+        continue;
+      }
+      // Only a failure to rebuild the message is a messageerror. What the
+      // handlers do is theirs: the ports they were given are not taken back.
+      try {
+        fn.call(
+            rt,
+            Value(static_cast<double>(connId)),
+            String::createFromUtf8(rt, "message"),
+            std::move(v),
+            workers::transferredArray(rt, transferred));
+      } catch (...) {
       }
     }
   });

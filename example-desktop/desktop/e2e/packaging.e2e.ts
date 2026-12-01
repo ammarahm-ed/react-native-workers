@@ -23,7 +23,15 @@ beforeAll(() => {
   fs.writeFileSync(path.join(staged, 'removed_worker.jsbundle'), 'stale');
   execFileSync(
     'npx',
-    ['--no-install', 'react-native', 'package-desktop', '--target', 'app', '--out', out],
+    [
+      '--no-install',
+      'react-native',
+      'package-desktop',
+      '--target',
+      'app',
+      '--out',
+      out,
+    ],
     {
       cwd: project,
       stdio: 'inherit',
@@ -48,14 +56,19 @@ test('every worker file is shipped in the app as Hermes bytecode', () => {
   // A worker removed since an earlier build does not keep shipping.
   expect(files).not.toContain('removed_worker.jsbundle');
   expect(shipped).toEqual([
+    'src_workers_comlinkapi.jsbundle',
     'src_workers_echo.jsbundle',
     'src_workers_eventwatch.jsbundle',
+    'src_workers_fake.jsbundle',
     'src_workers_net.jsbundle',
     'src_workers_netisolation.jsbundle',
+    'src_workers_ports.jsbundle',
     'src_workers_websocket.jsbundle',
   ]);
   for (const name of shipped) {
-    const head = fs.readFileSync(path.join(resources, 'workers', name)).subarray(0, 4);
+    const head = fs
+      .readFileSync(path.join(resources, 'workers', name))
+      .subarray(0, 4);
     expect(head.equals(HERMES_MAGIC), `${name} is Hermes bytecode`).toBe(true);
   }
 });
@@ -76,14 +89,21 @@ test('the packaged executable finds its workers with no environment override', a
     let text = '';
     while (Date.now() < deadline) {
       text = fs.readFileSync(log, 'utf8');
-      if (names.every((name) => text.includes(`workers/src_workers_${name}.jsbundle'`))) break;
+      if (
+        names.every((name) =>
+          text.includes(`workers/src_workers_${name}.jsbundle'`)
+        )
+      )
+        break;
       await new Promise((resolve) => setTimeout(resolve, 500));
     }
     // The loader's own log line: the file came from the app's resources, and
     // was Hermes bytecode.
     for (const name of names) {
       expect(text).toMatch(
-        new RegExp(`\\[RNWorkerAsset\\] loaded 'workers/src_workers_${name}\\.jsbundle' \\(\\d+ bytes, hermes bytecode\\)`)
+        new RegExp(
+          `\\[RNWorkerAsset\\] loaded 'workers/src_workers_${name}\\.jsbundle' \\(\\d+ bytes, hermes bytecode\\)`
+        )
       );
     }
     expect(text).not.toMatch(/no worker bundle at/);
@@ -100,6 +120,12 @@ test('the packaged app runs its workers from its own resources', async () => {
     bundle: path.join(resources, 'index.bundle'),
     logFile: process.env.RN_GPUI_E2E_LOG,
   });
+  // The port checks send a payload the app cannot rebuild, on purpose.
+  app.allowErrors(/dropped a message the host could not deserialize/);
+  // ...and a handler that throws on purpose.
+  app.allowErrors(/handler failed on purpose/);
+  // ...and the stack the app logs under that line.
+  app.allowErrors(/ERROR rn_gpui_sys\]\s+at \S+ \(.*index\.bundle:\d+:\d+\)$/);
   const deadline = Date.now() + 90000;
   let lines: string[] = [];
   while (Date.now() < deadline) {
@@ -110,5 +136,9 @@ test('the packaged app runs its workers from its own resources', async () => {
   }
   expect(lines.filter((line) => line.startsWith('FAIL - '))).toEqual([]);
   expect(lines).toContain('PASS');
-  expect(lines.some((line) => line.startsWith('ok - desktop: a worker from its own file'))).toBe(true);
+  expect(
+    lines.some((line) =>
+      line.startsWith('ok - desktop: a worker from its own file')
+    )
+  ).toBe(true);
 }, 240000);

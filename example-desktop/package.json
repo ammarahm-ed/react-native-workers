@@ -6,16 +6,18 @@
     "start": "react-native start",
     "desktop": "react-native run-desktop",
     "test:e2e": "vitest run --config desktop/vitest.e2e.config.ts",
-    "test:e2e:teardown": "vitest run --config desktop/vitest.e2e.config.ts --exclude '' desktop/e2e/teardown.e2e.ts"
+    "test:e2e:teardown": "vitest run --config desktop/vitest.teardown.config.ts"
   },
   "dependencies": {
     "@ammarahmed/react-native-workers": "file:..",
+    "@react-native-gpui/cli": "0.87.0-alpha.6",
     "@react-native-gpui/codegen": "0.87.0-alpha.2",
     "@react-native-gpui/core": "0.87.0-alpha.6",
     "@react-native-gpui/hermes": "0.87.0-alpha.2",
+    "comlink": "4.4.2",
+    "fake-transferables": "file:../example-modules/fake-transferables",
     "react": "19.2.3",
-    "react-native": "0.87.1",
-    "@react-native-gpui/cli": "0.87.0-alpha.6"
+    "react-native": "0.87.1"
   },
   "devDependencies": {
     "@babel/core": "^7.25.2",

@@ -22,6 +22,8 @@ add_library(
     ammarahmed-react-native-workers    STATIC
     ../cpp/ReactNativeWorkersImpl.cpp
     ../cpp/core/MessageCodec.cpp
+    ../cpp/core/InjectedScript.cpp
+    ../cpp/core/TransferableRegistry.cpp
     ../cpp/core/SharedBuffer.cpp
     ../cpp/core/SharedStore.cpp
     ../cpp/core/SharedValue.cpp
@@ -43,6 +45,7 @@ add_library(
     ../cpp/bindings/WorkerExpoModules.cpp
     ../cpp/bindings/WorkerExpoModulesAndroid.cpp
     ../cpp/bindings/WorkerGlobalScope.cpp
+    ../cpp/bindings/WorkerPorts.cpp
     ../cpp/bindings/WorkerThreads.cpp
     ../cpp/bindings/WorkerTurboModules.cpp
     ../cpp/bindings/WorkerTurboModulesAndroid.cpp
@@ -56,9 +59,31 @@ set_target_properties(
     CXX_EXTENSIONS OFF
 )
 
+# Release builds compile the injected scripts (cpp/prelude/) to Hermes bytecode
+# with the app's own hermesc; the header lands in the build directory. The app's
+# root is the folder whose node_modules holds this package (or the package itself,
+# in this repo's workspace). Debug builds, and builds without node, run them from
+# source.
+get_filename_component(_rnw_package "${CMAKE_CURRENT_LIST_DIR}/.." REALPATH)
+string(FIND "${_rnw_package}" "/node_modules/" _rnw_modules REVERSE)
+if(_rnw_modules GREATER -1)
+  string(SUBSTRING "${_rnw_package}" 0 ${_rnw_modules} _rnw_project)
+else()
+  set(_rnw_project "${_rnw_package}")
+endif()
+include(../cpp/prelude/PreludeBytecode.cmake)
+rnworkers_prelude_bytecode(_rnw_prelude_dir
+  PLATFORM android
+  PROJECT_ROOT "${_rnw_project}"
+  REACT_NATIVE_PATH "${REACT_ANDROID_DIR}/..")
+
 target_include_directories(
     ammarahmed-react-native-workers    PUBLIC
     ../cpp
+)
+target_include_directories(
+    ammarahmed-react-native-workers    PRIVATE
+    ${_rnw_prelude_dir}
 )
 
 # Worker runtimes register as debuggable CDP targets (cpp/runtime/WorkerInspector.cpp).

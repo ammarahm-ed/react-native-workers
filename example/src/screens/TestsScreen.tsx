@@ -17,6 +17,9 @@ import {
 import { runConformance } from '../conformance';
 import { runBridgeTests } from '../bridgeTests';
 import { runPrimitivesTests } from '../primitivesTests';
+import { runComlinkTests } from '../comlinkTests';
+import { runPortsTests } from '../portsTests';
+import { runTransferablesTests } from '../transferablesTests';
 import { markReady } from '../devReady';
 import { resolveTestOrigin } from '../testOrigin';
 
@@ -1428,6 +1431,12 @@ export default function TestsScreen() {
         const primitives = await runPrimitivesTests();
         all.push(...primitives);
 
+        // MessageChannel / MessagePort, and the transferables API used by a
+        // fake native library (example-modules/fake-transferables).
+        all.push(...(await runComlinkTests()));
+        all.push(...(await runPortsTests()));
+        all.push(...(await runTransferablesTests()));
+
         // Full behavior/conformance suite.
         const conf = await runConformance();
         all.push(...conf);
@@ -1559,17 +1568,20 @@ export default function TestsScreen() {
         {running ? 'running…' : `${passed}/${results.length} passed`}
       </Text>
       <ScrollView style={styles.log}>
-        {results.map((r, i) => (
-          <View key={i} style={styles.row}>
-            <Text style={[styles.badge, r.pass ? styles.pass : styles.fail]}>
-              {r.pass ? 'PASS' : 'FAIL'}
-            </Text>
-            <View style={styles.rowText}>
-              <Text style={styles.name}>{r.name}</Text>
-              {!r.pass && <Text style={styles.detail}>{r.detail}</Text>}
+        {/* Failures first, so a long run shows what needs attention on the first screen. */}
+        {[...results]
+          .sort((a, b) => Number(a.pass) - Number(b.pass))
+          .map((r, i) => (
+            <View key={i} style={styles.row}>
+              <Text style={[styles.badge, r.pass ? styles.pass : styles.fail]}>
+                {r.pass ? 'PASS' : 'FAIL'}
+              </Text>
+              <View style={styles.rowText}>
+                <Text style={styles.name}>{r.name}</Text>
+                {!r.pass && <Text style={styles.detail}>{r.detail}</Text>}
+              </View>
             </View>
-          </View>
-        ))}
+          ))}
       </ScrollView>
     </View>
   );

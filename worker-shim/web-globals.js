@@ -1,5 +1,7 @@
 'use strict';
 
+/* global globalThis */
+
 /* eslint-disable @react-native/no-deep-imports -- deep imports ARE the point: a worker has no InitializeCore, so the web globals it would install are installed here from their real modules. */
 
 /**
@@ -22,7 +24,9 @@
  * `BlobModule` (use `SharedBuffer`).
  */
 
-const { polyfillGlobal } = require('react-native/Libraries/Utilities/PolyfillFunctions');
+const {
+  polyfillGlobal,
+} = require('react-native/Libraries/Utilities/PolyfillFunctions');
 
 function install(name, load) {
   if (typeof globalThis[name] !== 'undefined') return;
@@ -33,11 +37,23 @@ install(
   'XMLHttpRequest',
   () => require('react-native/Libraries/Network/XMLHttpRequest').default
 );
-install('FormData', () => require('react-native/Libraries/Network/FormData').default);
+install(
+  'FormData',
+  () => require('react-native/Libraries/Network/FormData').default
+);
 install('fetch', () => require('react-native/Libraries/Network/fetch').fetch);
-install('Headers', () => require('react-native/Libraries/Network/fetch').Headers);
-install('Request', () => require('react-native/Libraries/Network/fetch').Request);
-install('Response', () => require('react-native/Libraries/Network/fetch').Response);
+install(
+  'Headers',
+  () => require('react-native/Libraries/Network/fetch').Headers
+);
+install(
+  'Request',
+  () => require('react-native/Libraries/Network/fetch').Request
+);
+install(
+  'Response',
+  () => require('react-native/Libraries/Network/fetch').Response
+);
 install('URL', () => require('react-native/Libraries/Blob/URL').URL);
 install(
   'URLSearchParams',

@@ -1,5 +1,9 @@
 #include "MessageCodec.h"
 
+#include "SharedStore.h"
+#include "SharedValue.h"
+#include "TransferableRegistry.h"
+
 #include <mutex>
 #include <type_traits>
 #include <unordered_map>
@@ -44,6 +48,9 @@ enum Tag : uint8_t {
   // A TypedArray whose BUFFER was transferred: the view is rebuilt over the
   // sender's backing store instead of over a copy of the bytes.
   TAG_TYPEDARRAY_TRANSFER = 20,
+  // A native object of another library (cpp/public/rn_transferable.h): the name
+  // of its type and an index into Message::transferables.
+  TAG_TRANSFERABLE = 21,
 };
 
 class VecMutableBuffer : public MutableBuffer {
@@ -170,6 +177,13 @@ struct TransferTable {
   // Every buffer the caller asked to transfer, including ones the engine would
   // not give us a store for (those still encode by copy, but ownership moves).
   std::vector<Value> accepted;
+  // Objects a provider took from the transfer list, with the payload it made.
+  struct Claimed {
+    Value object;
+    const RNTransferable* provider;
+    uint32_t index; // into Message::transferables
+  };
+  std::vector<Claimed> claimed;
 
   // Detach (as far as JSI allows) — only after the whole message has encoded, so
   // a throwing postMessage leaves the caller's buffers untouched.
@@ -177,6 +191,23 @@ struct TransferTable {
     for (const auto& obj : accepted) {
       markTransferred(rt, obj.getObject(rt));
     }
+    for (const auto& c : claimed) {
+      if (auto commit = transferableCommit(c.provider)) {
+        // A hook that cannot detach has nothing to roll back to by now.
+        try {
+          commit(rt, c.object.getObject(rt));
+        } catch (...) {
+        }
+      }
+    }
+  }
+
+  // The payload index of a transfer-list object a provider took.
+  std::optional<uint32_t> findClaimed(Runtime& rt, const Object& obj) const {
+    for (const auto& c : claimed) {
+      if (Object::strictEquals(rt, c.object.getObject(rt), obj)) return c.index;
+    }
+    return std::nullopt;
   }
 
   // Index for `ab` if it was transferred, else nullopt.
@@ -212,7 +243,16 @@ struct Encoder {
   // JSI traffic than driving the iterator protocol by hand.
   std::optional<Function> arrayFrom;
 
-  explicit Encoder(Runtime& r) : rt(r) { msg.data.reserve(128); }
+  // Providers with a `clone` hook: asked about every object that reaches the
+  // generic path, so empty for nearly every message.
+  std::vector<const RNTransferable*> cloners;
+
+  explicit Encoder(Runtime& r) : rt(r) {
+    msg.data.reserve(128);
+    for (const RNTransferable* p : transferableProviders()) {
+      if (transferableClone(p)) cloners.push_back(p);
+    }
+  }
 
   void ensureHelpers() {
     if (seenMap) return;
@@ -275,6 +315,18 @@ void encodeObject(Encoder& e, const Value& v, const Object& obj) {
     if (found.isNumber()) {
       e.byte(TAG_REF);
       e.varuint(static_cast<uint32_t>(found.getNumber()));
+      return;
+    }
+  }
+
+  // An object a provider took from the transfer list, wherever it sits (a Map, a
+  // Set, a class instance).
+  if (e.transfers && !e.transfers->claimed.empty()) {
+    if (auto index = e.transfers->findClaimed(rt, obj)) {
+      e.remember(v);
+      e.byte(TAG_TRANSFERABLE);
+      e.str(e.msg.transferables[*index].provider->name);
+      e.varuint(*index);
       return;
     }
   }
@@ -432,6 +484,34 @@ void encodeObject(Encoder& e, const Value& v, const Object& obj) {
     return;
   }
 
+  // Serializable types of other libraries are copied wherever they appear.
+  // Only native objects are offered: every native type is a HostObject or carries
+  // NativeState, and asking about each plain object would cost a call per object.
+  const bool native =
+      !e.cloners.empty() && (obj.isHostObject(rt) || obj.hasNativeState(rt));
+  for (const RNTransferable* provider : native ? e.cloners : std::vector<const RNTransferable*>()) {
+    RNTransferablePayload payload = transferableClone(provider)(rt, obj);
+    if (!payload) continue;
+    e.msg.transferables.push_back({provider, std::move(payload)});
+    e.remember(v);
+    e.byte(TAG_TRANSFERABLE);
+    e.str(provider->name);
+    e.varuint(static_cast<uint32_t>(e.msg.transferables.size() - 1));
+    return;
+  }
+
+  // A native object nobody claimed cannot be cloned: its state is not in its
+  // properties, so a copy of them would look right and be wrong. The one
+  // exception is this library's own lazy SharedStore node, which IS plain data.
+  if (obj.isHostObject(rt) && !isSharedStoreNode(rt, obj)) {
+    throw DataCloneError(
+        isSharedValueHandle(rt, obj)
+            ? "Could not clone value: a SharedValue handle cannot be cloned; "
+              "send its name and open it with new SharedValue(name)."
+            : "Could not clone value: a native host object cannot be cloned; "
+              "its library has to register it as a transferable.");
+  }
+
   e.remember(v);
   Array names = obj.getPropertyNames(rt);
   size_t n = names.size(rt);
@@ -498,8 +578,26 @@ struct Decoder {
   const Message& msg;
   size_t off = 0;
   std::vector<Value> decoded; // arrays/objects in creation order (for refs)
+  // Objects rebuilt from Message::transferables, so each payload is turned into
+  // an object once however often the data refers to it.
+  std::vector<std::optional<Value>> revived;
 
-  Decoder(Runtime& r, const Message& m) : rt(r), msg(m) {}
+  Decoder(Runtime& r, const Message& m)
+      : rt(r), msg(m), revived(m.transferables.size()) {}
+
+  Value revive(uint32_t index) {
+    if (index >= msg.transferables.size()) {
+      throw DataCloneError("bad transferable index");
+    }
+    if (revived[index]) return Value(rt, *revived[index]);
+    const auto& entry = msg.transferables[index];
+    if (entry.provider == nullptr || entry.provider->deserialize == nullptr) {
+      throw DataCloneError("transferable type cannot be received");
+    }
+    Value value = entry.provider->deserialize(rt, entry.payload);
+    revived[index].emplace(rt, value);
+    return value;
+  }
 
   uint8_t byte() {
     if (off >= msg.data.size()) throw DataCloneError("message truncated");
@@ -699,6 +797,18 @@ Value decodeValue(Decoder& d) {
       }
       throw DataCloneError("SharedBuffer is not available in this runtime");
     }
+    case TAG_TRANSFERABLE: {
+      std::string name = d.str();
+      uint32_t index = d.varuint();
+      if (index >= d.msg.transferables.size() ||
+          d.msg.transferables[index].provider == nullptr ||
+          name != d.msg.transferables[index].provider->name) {
+        throw DataCloneError("bad transferable");
+      }
+      Value v = d.revive(index);
+      d.decoded.emplace_back(Value(rt, v));
+      return v;
+    }
     case TAG_REF: {
       uint32_t id = d.varuint();
       if (id >= d.decoded.size()) throw DataCloneError("bad ref");
@@ -802,6 +912,7 @@ void writeJson(JsonReader& r, std::string& out) {
     case TAG_TRANSFER:
     case TAG_SHAREDBUFFER:
     case TAG_TYPEDARRAY_TRANSFER:
+    case TAG_TRANSFERABLE:
       // Binary has no JSON form, but every payload must still be CONSUMED here:
       // this reader walks the same byte stream as the decoder, so skipping a
       // field would mis-parse everything after it.
@@ -810,6 +921,7 @@ void writeJson(JsonReader& r, std::string& out) {
       }
       if (tag == TAG_TYPEDARRAY) { r.str(); r.varuint(); }
       if (tag == TAG_SHAREDBUFFER) { r.str(); r.varuint(); }
+      if (tag == TAG_TRANSFERABLE) { r.str(); r.varuint(); }
       if (tag == TAG_TYPEDARRAY_TRANSFER) {
         r.str();
         r.varuint();
@@ -920,6 +1032,15 @@ void writeJson(JsonReader& r, std::string& out) {
 
 } // namespace
 
+JSError makeDataCloneError(Runtime& rt, const DataCloneError& error) {
+  JSError out(rt, error.what());
+  try {
+    out.value().getObject(rt).setProperty(rt, "name", "DataCloneError");
+  } catch (...) {
+  }
+  return out;
+}
+
 const char* const kTransferableIdProp = "__rnworkersBufferId";
 
 bool supportsZeroCopyTransfer() {
@@ -942,6 +1063,46 @@ double registerTransferableStore(std::shared_ptr<MutableBuffer> store) {
   return id;
 }
 
+// A non-ArrayBuffer in the transfer list: the first provider that takes it makes
+// its payload. Nothing here changes the object (that is `commit`, once the whole
+// message has encoded).
+static void claimTransferable(
+    Runtime& rt,
+    const Object& obj,
+    TransferTable& table,
+    Message& msg) {
+  const auto providers = transferableProviders();
+  for (const RNTransferable* p : providers) {
+    auto detached = transferableIsDetached(p);
+    if (detached && detached(rt, obj)) {
+      throw DataCloneError(
+          "Failed to execute 'postMessage': an object in the transfer list has "
+          "already been transferred or closed.");
+    }
+  }
+  for (const auto& seen : table.claimed) {
+    if (Object::strictEquals(rt, seen.object.getObject(rt), obj)) {
+      throw DataCloneError(
+          "Failed to execute 'postMessage': an object appears twice in the "
+          "transfer list.");
+    }
+  }
+  for (const RNTransferable* p : providers) {
+    auto transfer = transferableTransfer(p);
+    if (!transfer) continue;
+    RNTransferablePayload payload = transfer(rt, obj);
+    if (!payload) continue;
+    msg.transferables.push_back({p, std::move(payload)});
+    auto index = static_cast<uint32_t>(msg.transferables.size() - 1);
+    msg.transferred.push_back(index);
+    table.claimed.push_back({Value(rt, obj), p, index});
+    return;
+  }
+  throw DataCloneError(
+      "Failed to execute 'postMessage': the transfer list contains a value "
+      "that is not a transferable object.");
+}
+
 // Builds the transfer table: for each ArrayBuffer in the list, take its backing
 // store. Entries we cannot take are simply left out, so they encode as ordinary
 // (copied) buffers — a transfer list must never make a message fail.
@@ -959,12 +1120,16 @@ static TransferTable buildTransferTable(
 
   for (size_t i = 0; i < n; ++i) {
     Value item = list.getValueAtIndex(rt, i);
-    // Spec: a non-transferable entry is a DataCloneError. ArrayBuffer is the only
-    // transferable type here (no MessagePort/ImageBitmap in this runtime).
-    if (!item.isObject() || !item.getObject(rt).isArrayBuffer(rt)) {
+    // Spec: a non-transferable entry is a DataCloneError. Besides ArrayBuffer,
+    // only what a provider (cpp/public/rn_transferable.h) takes can be moved.
+    if (!item.isObject()) {
       throw DataCloneError(
           "Failed to execute 'postMessage': the transfer list contains a value "
           "that is not a transferable object.");
+    }
+    if (!item.getObject(rt).isArrayBuffer(rt)) {
+      claimTransferable(rt, item.getObject(rt), table, msg);
+      continue;
     }
     Object obj = item.getObject(rt);
     if (isMarkedTransferred(rt, obj)) {
@@ -997,6 +1162,7 @@ static TransferTable buildTransferTable(
 }
 
 Message encode(Runtime& rt, const Value& value, const Value& transferList) {
+  refreshTransferables(rt);
   Encoder e(rt);
   TransferTable table = buildTransferTable(rt, transferList, e.msg);
   e.transfers = &table;
@@ -1010,13 +1176,45 @@ Message encode(Runtime& rt, const Value& value, const Value& transferList) {
 }
 
 Message encode(Runtime& rt, const Value& value) {
+  refreshTransferables(rt);
   Encoder e(rt);
   encodeValue(e, value);
   return std::move(e.msg);
 }
 
+jsi::Array transferredArray(Runtime& rt, const std::vector<Value>& values) {
+  Array out(rt, values.size());
+  for (size_t i = 0; i < values.size(); i++) {
+    out.setValueAtIndex(rt, i, Value(rt, values[i]));
+  }
+  return out;
+}
+
 Value decode(Runtime& rt, const Message& message) {
+  return decode(rt, message, nullptr);
+}
+
+Value decode(
+    Runtime& rt,
+    const Message& message,
+    std::vector<Value>* transferred) {
   Decoder d(rt, message);
+  // What came from the transfer list is rebuilt first and in its order, whether
+  // or not the data refers to it. `transferred` gets what was rebuilt even when
+  // the rest fails, so the caller can dispose of it.
+  auto report = [&] {
+    if (!transferred) return;
+    for (uint32_t index : message.transferred) {
+      if (d.revived[index]) transferred->push_back(Value(rt, *d.revived[index]));
+    }
+  };
+  try {
+    for (uint32_t index : message.transferred) d.revive(index);
+  } catch (...) {
+    report();
+    throw;
+  }
+  report();
   return decodeValue(d);
 }
 

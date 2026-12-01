@@ -27,4 +27,8 @@ std::function<void(jsi::Runtime&)> installSharedValue(
     jsi::Runtime& rt,
     RuntimePoster poster);
 
+// Whether `obj` is a handle made by `new SharedValue(...)`. A handle is a view of
+// a process-global cell, not data, so the codec refuses to post one.
+bool isSharedValueHandle(jsi::Runtime& rt, const jsi::Object& obj);
+
 } // namespace facebook::react::workers

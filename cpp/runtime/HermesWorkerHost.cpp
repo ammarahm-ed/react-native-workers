@@ -1,10 +1,13 @@
 #include "HermesWorkerHost.h"
 
+#include "../core/InjectedScript.h"
+
 #include <hermes/Public/GCConfig.h>
 #include <hermes/Public/RuntimeConfig.h>
 #include <hermes/hermes.h>
 #include <jsi/instrumentation.h>
 
+#include <chrono>
 #include <utility>
 
 #include "WorkerInspector.h"
@@ -103,14 +106,12 @@ HermesWorkerHost::~HermesWorkerHost() {
 }
 
 void HermesWorkerHost::start(
-    std::string prelude,
     std::string code,
     std::string sourceUrl,
     InstallFn install) {
   thread_ = std::thread(
       &HermesWorkerHost::threadMain,
       this,
-      std::move(prelude),
       std::move(code),
       std::move(sourceUrl),
       std::move(install));
@@ -203,7 +204,6 @@ void HermesWorkerHost::runDueTimers(Runtime& rt) {
 }
 
 void HermesWorkerHost::threadMain(
-    std::string prelude,
     std::string code,
     std::string sourceUrl,
     InstallFn install) {
@@ -212,6 +212,12 @@ void HermesWorkerHost::threadMain(
   // classes for the worker's entire lifetime (see WorkerThreadScope.h). Non-
   // Android platforms run the body directly.
   runInWorkerThreadScope([&]() {
+  const auto threadStart = std::chrono::steady_clock::now();
+  const auto since = [&] {
+    return std::chrono::duration<double, std::milli>(
+               std::chrono::steady_clock::now() - threadStart)
+        .count();
+  };
 #if defined(__APPLE__)
   // Referencing this is also what keeps the .mm defining it in the binary.
   installAppleAutoreleasePoolHooks();
@@ -232,6 +238,7 @@ void HermesWorkerHost::threadMain(
   std::unique_ptr<facebook::hermes::HermesRuntime> runtime =
       facebook::hermes::makeHermesRuntime(config);
   Runtime& rt = *runtime;
+  logStartupTiming("runtime-created", since());
 
   // Publish the runtime to the lock BEFORE anything can enter it. From here on
   // every touch of `rt` — ours and any foreign thread's — happens inside a
@@ -269,21 +276,22 @@ void HermesWorkerHost::threadMain(
 
     try {
       install(rt);
-      rt.evaluateJavaScript(
-          std::make_shared<const StringBuffer>(std::move(prelude)),
-          "rnworkers-prelude.js");
+      evaluateInjected(rt, "prelude");
     } catch (const std::exception& e) {
       // Prelude failure is an internal bug; there is no onerror wired yet.
       // Nothing sensible to do but abort the worker — but unpublish the runtime
       // first, or a queued cross-thread entry would find a dangling pointer.
+      logNotice(std::string("worker failed to start: ") + e.what());
       lock_->runtime = nullptr;
       return;
     }
 
+    logStartupTiming("before-bundle", since());
     runGuarded(rt, [&] {
       rt.evaluateJavaScript(
           std::make_shared<const StringBuffer>(std::move(code)), sourceUrl);
     });
+    logStartupTiming("after-bundle", since());
 
     // Worker code may have pulled in RN's RCTDeviceEventEmitter module, which
     // replaces our prelude's `global.__rctDeviceEventEmitter` with a class
@@ -362,9 +370,15 @@ void HermesWorkerHost::threadMain(
   {
     WorkerJsScope scope(lock_);
     {
-      std::lock_guard<std::mutex> lock(mutex_);
-      timers_.clear();
-      tasks_.clear();
+      // Destroyed after mutex_ is released: a queued message that carries ports
+      // closes them when it is destroyed, which can post to this very host.
+      std::deque<Task> droppedTasks;
+      std::vector<Timer> droppedTimers;
+      {
+        std::lock_guard<std::mutex> lock(mutex_);
+        droppedTasks.swap(tasks_);
+        droppedTimers.swap(timers_);
+      }
     }
 
     // Drop the debugger target first: this closes any live session, so no CDP

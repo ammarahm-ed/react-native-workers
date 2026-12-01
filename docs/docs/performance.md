@@ -103,6 +103,18 @@ The single most important rule: **don't copy in the hot path.**
 - Never do a bridge/`postMessage` round-trip **per frame** — it's async, copies, and
   hops threads. The synchronous shared primitives are the per-frame path.
 
+## Worker start
+
+Every worker runs a prelude before your code: the JS that builds `self`, `postMessage`, timers and `MessagePort`. In a release build it is precompiled to Hermes bytecode during your app's native build, with your app's own `hermesc`, so a worker does not parse and compile it at start. Measured on the example app, per worker, in release builds:
+
+| Device | Prelude from source | Prelude from bytecode |
+|---|---|---|
+| Android phone (Infinix X6516, armeabi-v7a) | 75.6 ms | 1.0 ms |
+| iPhone XS Max | 11.7 ms | 0.19 ms |
+| Mac (desktop build) | 4.1 ms | 0.07 ms |
+
+Debug builds run the prelude from source, so worker code stays readable in the debugger. A build with no `hermesc` or no `node` falls back to source too. It does not fail.
+
 ## The floor
 
 For a single value, "read a native cell from JS" costs about one JS↔native call —

@@ -18,9 +18,20 @@ self.onmessage = async (event: { data: { url: string } }) => {
   const g = globalThis as any;
   const globals: Record<string, string> = {};
   for (const name of [
-    'fetch', 'XMLHttpRequest', 'Headers', 'Request', 'Response', 'URL',
-    'URLSearchParams', 'FormData', 'AbortController', 'AbortSignal',
-    'TextEncoder', 'TextDecoder', 'atob', 'btoa',
+    'fetch',
+    'XMLHttpRequest',
+    'Headers',
+    'Request',
+    'Response',
+    'URL',
+    'URLSearchParams',
+    'FormData',
+    'AbortController',
+    'AbortSignal',
+    'TextEncoder',
+    'TextDecoder',
+    'atob',
+    'btoa',
   ]) {
     globals[name] = typeof g[name];
   }
@@ -33,7 +44,10 @@ self.onmessage = async (event: { data: { url: string } }) => {
   if (typeof g.fetch === 'function') {
     try {
       const response = await g.fetch(event.data.url);
-      out.fetch = { status: response.status, text: (await response.text()).length };
+      out.fetch = {
+        status: response.status,
+        text: (await response.text()).length,
+      };
     } catch (error) {
       out.fetchError = String(error);
     }

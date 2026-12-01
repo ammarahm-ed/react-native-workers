@@ -1,0 +1,1 @@
+(function(v){var p=Object.getPrototypeOf(v);return (p===Object.prototype||p===null)?1:0;})

@@ -33,4 +33,8 @@ std::function<void(jsi::Runtime&)> installSharedStore(
     jsi::Runtime& rt,
     RuntimePoster poster);
 
+// Whether `obj` is one of this library's lazy store nodes (what `store.get`
+// returns for an object). The codec clones these as the plain data they present.
+bool isSharedStoreNode(jsi::Runtime& rt, const jsi::Object& obj);
+
 } // namespace facebook::react::workers

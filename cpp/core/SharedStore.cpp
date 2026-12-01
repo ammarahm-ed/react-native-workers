@@ -1,6 +1,7 @@
 #include "SharedStore.h"
 
 #include "MessageCodec.h"
+#include "InjectedScript.h"
 
 #include <atomic>
 #include <cmath>
@@ -889,6 +890,10 @@ class StoreHandle : public std::enable_shared_from_this<StoreHandle> {
 
 } // namespace
 
+bool isSharedStoreNode(Runtime& rt, const Object& obj) {
+  return obj.isHostObject<ObjectProxy>(rt);
+}
+
 std::function<void(Runtime&)> installSharedStore(
     Runtime& rt,
     RuntimePoster poster) {
@@ -900,11 +905,7 @@ std::function<void(Runtime&)> installSharedStore(
   // it just means values are stored as single leaves (non-granular fallback).
   std::shared_ptr<Function> classifier;
   try {
-    Value fn = rt.evaluateJavaScript(
-        std::make_shared<const StringBuffer>(
-            "(function(v){var p=Object.getPrototypeOf(v);"
-            "return (p===Object.prototype||p===null)?1:0;})"),
-        "rnworkers-classify.js");
+    Value fn = evaluateInjected(rt, "classify");
     classifier = std::make_shared<Function>(fn.asObject(rt).asFunction(rt));
   } catch (...) {
     classifier = nullptr;

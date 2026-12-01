@@ -29,7 +29,6 @@ class UiWorkerHost : public WorkerRuntimeHost {
   ~UiWorkerHost() override;
 
   void start(
-      std::string prelude,
       std::string code,
       std::string sourceUrl,
       InstallFn install) override;

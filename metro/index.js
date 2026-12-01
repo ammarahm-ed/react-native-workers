@@ -43,7 +43,10 @@ const EMPTY = path.join(__dirname, '..', 'worker-shim', 'empty.js');
  * for the entry's wrapper. Returns null for any other request.
  */
 function rewriteWorkerRequest(projectRoot, requestUrl) {
-  if (!requestUrl || !requestUrl.includes(`resolver.${WORKER_RESOLVER_OPTION}=true`)) {
+  if (
+    !requestUrl ||
+    !requestUrl.includes(`resolver.${WORKER_RESOLVER_OPTION}=true`)
+  ) {
     return null;
   }
   const match = /^\/([^?]+)\.(bundle|map)(\?.*)?$/.exec(requestUrl);
@@ -52,7 +55,10 @@ function rewriteWorkerRequest(projectRoot, requestUrl) {
   const entryFile = entryFileForId(projectRoot, id);
   if (!entryFile) return null;
   const wrapper = ensureWrapper(projectRoot, id, entryFile);
-  const relative = path.relative(projectRoot, wrapper).split(path.sep).join('/');
+  const relative = path
+    .relative(projectRoot, wrapper)
+    .split(path.sep)
+    .join('/');
   return `/${relative.replace(/\.js$/, '')}.${match[2]}${match[3] || ''}`;
 }
 

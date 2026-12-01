@@ -1,5 +1,7 @@
 #include "UiWorkerHost.h"
 
+#include "../core/InjectedScript.h"
+
 #include <ReactCommon/CallInvoker.h>
 #include <hermes/Public/GCConfig.h>
 #include <hermes/Public/RuntimeConfig.h>
@@ -101,7 +103,6 @@ UiWorkerHost::~UiWorkerHost() {
 }
 
 void UiWorkerHost::start(
-    std::string prelude,
     std::string code,
     std::string sourceUrl,
     InstallFn install) {
@@ -110,7 +111,7 @@ void UiWorkerHost::start(
   bool inspectable = inspectable_;
   std::string title = "UIWorker: " + uiWorkerDisplayName(name_, sourceUrl);
   scheduler_->post([state, scheduler, inspectable, title,
-                    prelude = std::move(prelude), code = std::move(code),
+                    code = std::move(code),
                     sourceUrl = std::move(sourceUrl),
                     install = std::move(install)]() {
     ::hermes::vm::RuntimeConfig config =
@@ -160,12 +161,14 @@ void UiWorkerHost::start(
     WorkerJsScope scope(state->lock);
     try {
       install(rt);
-      rt.evaluateJavaScript(
-          std::make_shared<const StringBuffer>(prelude),
-          "rnworkers-prelude.js");
-    } catch (...) {
+      evaluateInjected(rt, "prelude");
+    } catch (const std::exception& e) {
       // Unpublish before bailing, or a queued cross-thread entry would find a
       // runtime that is about to be torn down without ever having started.
+      logNotice(std::string("UI worker failed to start: ") + e.what());
+      state->lock->runtime = nullptr;
+      return;
+    } catch (...) {
       state->lock->runtime = nullptr;
       return;
     }

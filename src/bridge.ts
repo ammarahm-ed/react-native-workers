@@ -5,7 +5,7 @@
 // register modules the OTHER side calls, and get a typed proxy to call the
 // other side's modules. Calls are async (Promise); modules can also emit events.
 //
-// NOTE: the worker prelude (cpp/bindings/WorkerPrelude.h) contains a hand-written
+// NOTE: the worker prelude (cpp/prelude/) contains a hand-written
 // JS mirror of `createBridge` — keep the two in sync (wire protocol below).
 
 /** Reserved envelope key; a message with `[BRIDGE]===1` is bridge traffic. */

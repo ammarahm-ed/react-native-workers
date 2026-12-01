@@ -13,7 +13,10 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function cycle(index: number) {
   const worker = new Worker({ inline: CODE });
   await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error('no reply ' + index)), 10000);
+    const timer = setTimeout(
+      () => reject(new Error('no reply ' + index)),
+      10000
+    );
     worker.onmessage = () => {
       clearTimeout(timer);
       resolve();

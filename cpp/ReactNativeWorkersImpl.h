@@ -99,6 +99,10 @@ class ReactNativeWorkersImpl
   // device events (once per runtime, not per connection).
   std::unordered_set<uint32_t> deviceEventRuntimes_;
   uint32_t nextId_ = 1;
+  // This runtime's id in the port router (0 before install()). An app runtime
+  // registers itself; a worker that hosts children is already registered.
+  uint32_t portRuntime_ = 0;
+  bool ownsPortRuntime_ = false;
 
   // --- Host-thread delivery ---------------------------------------------------
   //

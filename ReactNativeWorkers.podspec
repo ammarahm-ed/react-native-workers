@@ -59,8 +59,12 @@ Pod::Spec.new do |s|
   # debugger-enabled build, so — exactly as React Native does for React-hermes
   # and React-RuntimeHermes — the code is compiled in for Debug only. Without
   # this the Release link fails on undefined hermes::cdp::* symbols.
+  #
+  # The header search path is where the script phase below writes the precompiled
+  # injected scripts.
   debugger_xcconfig = {
     "GCC_PREPROCESSOR_DEFINITIONS[config=Debug]" => "$(inherited) HERMES_ENABLE_DEBUGGER=1",
+    "HEADER_SEARCH_PATHS" => "$(inherited) \"${DERIVED_FILE_DIR}/rnworkers-prelude\"",
   }
 
   if expo_modules_core_available
@@ -95,6 +99,27 @@ Pod::Spec.new do |s|
   end
 
   s.source_files = source_files
+
+  # Release builds compile the scripts the library injects into runtimes
+  # (cpp/prelude/) to Hermes bytecode with the app's own hermesc, so no runtime
+  # parses and compiles them. Bytecode only runs on the exact Hermes that
+  # compiled it, which is why this happens here and not at publish time. Declared
+  # inputs and outputs keep it incremental and allowed under Xcode's user script
+  # sandboxing. It never fails the build: see scripts/ios-prelude-bytecode.sh.
+  s.script_phase = {
+    :name => "Precompile worker scripts",
+    :execution_position => :before_compile,
+    :input_files => [
+      "${PODS_TARGET_SRCROOT}/cpp/prelude/worker-prelude.js",
+      "${PODS_TARGET_SRCROOT}/cpp/prelude/transfer-guard.js",
+      "${PODS_TARGET_SRCROOT}/cpp/prelude/classify.js",
+      "${PODS_TARGET_SRCROOT}/scripts/prelude-bytecode.js",
+      "${PODS_TARGET_SRCROOT}/scripts/ios-prelude-bytecode.sh",
+      "${PODS_TARGET_SRCROOT}/cli/hermesc.js",
+    ],
+    :output_files => ["${DERIVED_FILE_DIR}/rnworkers-prelude/WorkerPreludeBytecode.h"],
+    :script => 'bash "${PODS_TARGET_SRCROOT}/scripts/ios-prelude-bytecode.sh"',
+  }
 
   # `ios/**/*` is recursive, so it would also swallow the codegen BUILD output
   # under ios/generated/build/ — which contains ReactNativeWorkersSpec-generated.mm,

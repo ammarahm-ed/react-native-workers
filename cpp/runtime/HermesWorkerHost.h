@@ -38,7 +38,6 @@ class HermesWorkerHost : public WorkerRuntimeHost {
   // `prelude` then `code`. Uncaught errors (eval, tasks, timers) are routed
   // through the JS prelude's __rnworkersReportError -> parent onerror.
   void start(
-      std::string prelude,
       std::string code,
       std::string sourceUrl,
       InstallFn install) override;
@@ -86,7 +85,6 @@ class HermesWorkerHost : public WorkerRuntimeHost {
   };
 
   void threadMain(
-      std::string prelude,
       std::string code,
       std::string sourceUrl,
       InstallFn install);

@@ -49,6 +49,8 @@ export default defineConfig([
     },
   },
   {
-    ignores: ['node_modules/', 'lib/', 'docs/'],
+    // cpp/prelude: script fragments joined by scripts/gen-prelude.js, and its
+    // output.
+    ignores: ['node_modules/', 'lib/', 'docs/', 'cpp/prelude/'],
   },
 ]);

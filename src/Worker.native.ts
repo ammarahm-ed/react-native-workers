@@ -11,6 +11,7 @@ import {
   type ModuleHandle,
   type Remote,
 } from './bridge';
+import { createPorts } from './ports';
 
 type Listener = (event: any) => void;
 
@@ -23,7 +24,10 @@ function workerStem(sourceUrl: string): string {
   return dot > 0 ? s.substring(0, dot) : s;
 }
 
-const registry = new Map<number, (type: string, payload: any) => void>();
+const registry = new Map<
+  number,
+  (type: string, payload: any, transferred?: any[]) => void
+>();
 let installed = false;
 
 declare const globalThis: any;
@@ -42,6 +46,10 @@ function assertTransferable(transfer: any[]): void {
       typeof item === 'object' &&
       Object.prototype.toString.call(item) === '[object ArrayBuffer]';
     if (!isArrayBuffer) {
+      // A port, or an object of another library (cpp/public/rn_transferable.h):
+      // only the native codec can say whether it can be moved, once the worker
+      // exists.
+      if (item != null && typeof item === 'object') continue;
       throw new Error(
         "Failed to execute 'postMessage': the transfer list contains a value " +
           'that is not a transferable object.'
@@ -76,11 +84,42 @@ function ensureInstalled(): void {
   }
   // Native delivers worker -> host events by invoking this global on the host
   // JS thread (via the host CallInvoker). Payload is already deserialized.
-  globalThis.__rnworkersDeliver = (id: number, type: string, payload: any) => {
+  globalThis.__rnworkersDeliver = (
+    id: number,
+    type: string,
+    payload: any,
+    transferred?: any[]
+  ) => {
     const deliver = registry.get(id);
-    if (deliver) deliver(type, payload);
+    if (deliver) deliver(type, payload, transferred);
+    else ports.dispose(transferred);
   };
   installed = true;
+}
+
+// MessageChannel / MessagePort, for the host. The ports themselves live in the
+// native port router (see ports.ts), shared with every worker; the worker side
+// has the same module built into its prelude.
+const ports = createPorts({
+  setTimeout: (fn, ms) => setTimeout(fn, ms),
+  native: {
+    create: () => {
+      ensureInstalled();
+      return globalThis.__rnwpCreate();
+    },
+    track: (port, id) => globalThis.__rnwpTrack(port, id),
+    start: (id) => globalThis.__rnwpStart(id),
+    post: (to, value, transfer) => globalThis.__rnwpPost(to, value, transfer),
+    close: (id) => globalThis.__rnwpClose(id),
+  },
+});
+globalThis.__rnwpDeliver = ports.deliver;
+globalThis.__rnwpClosed = ports.closed;
+globalThis.__rnwpMessageError = ports.messageError;
+globalThis.__rnwpRevive = ports.revive;
+if (typeof globalThis.MessageChannel === 'undefined') {
+  globalThis.MessageChannel = ports.MessageChannel;
+  globalThis.MessagePort = ports.MessagePort;
 }
 
 export interface WorkerOptions {
@@ -281,7 +320,9 @@ export class Worker {
       name,
       this._nativeModules
     );
-    registry.set(this._id, (type, payload) => this.__deliver(type, payload));
+    registry.set(this._id, (type, payload, transferred) =>
+      this.__deliver(type, payload, transferred)
+    );
     // Flush anything queued before the worker existed.
     //
     // Each send is guarded and the queue is ALWAYS cleared. A throwing encode
@@ -292,7 +333,7 @@ export class Worker {
     this._pending = [];
     for (const m of pending) {
       try {
-        globalThis.__RNWorkersPostMessage(this._id, m.data, m.transfer);
+        this._transmit(m.data, m.transfer);
       } catch (err) {
         this.__deliver('messageerror', {
           message: String((err as any)?.message ?? err),
@@ -326,24 +367,50 @@ export class Worker {
     return this._ensureBridge().ready(name, timeoutMs);
   }
 
+  /** Ports that were headed for a worker that is gone are closed. */
+  private _closePorts(transfer: any[]): void {
+    ports.discard(transfer);
+  }
+
   postMessage(data: any, transfer: any[] = []): void {
-    if (this._terminated) return;
+    if (this._terminated) {
+      this._closePorts(transfer);
+      return;
+    }
     if (this._id == null) {
       // A file worker in dev only gets its id after its bundle is fetched, so
       // early messages queue. Validate the transfer list NOW anyway: the spec
       // says postMessage throws DataCloneError synchronously, and deferring it
       // to the flush made the same call throw or not depending on whether the
-      // worker happened to exist yet.
-      assertTransferable(transfer);
+      // worker happened to exist yet. (Ports are checked when they are sent:
+      // where they go is not known until then.)
+      assertTransferable(
+        Array.isArray(transfer)
+          ? transfer.filter((item) => !(item instanceof ports.MessagePort))
+          : transfer
+      );
+      // Ports are checked (closed, already sent) now, too, though they only
+      // move when the worker exists.
+      ports.validate(transfer);
       this._pending.push({ data, transfer });
       return;
     }
-    globalThis.__RNWorkersPostMessage(this._id, data, transfer);
+    this._transmit(data, transfer);
+  }
+
+  /** Sends to the worker, which exists. Ports in the transfer list move to it. */
+  private _transmit(data: any, transfer: any[]): void {
+    try {
+      globalThis.__RNWorkersPostMessage(this._id, data, transfer);
+    } catch (error) {
+      throw ports.asDataCloneError(error);
+    }
   }
 
   terminate(): void {
     if (this._terminated) return;
     this._terminated = true;
+    for (const queued of this._pending) this._closePorts(queued.transfer);
     this._pending = [];
     if (this._bridge) {
       this._bridge.dispose();
@@ -374,25 +441,39 @@ export class Worker {
   }
 
   private __fire(type: string, event: any): void {
+    // A handler that throws is reported on its own, and neither skips the ones
+    // after it nor takes back what the message delivered (its ports).
+    const run = (cb: Listener) => {
+      try {
+        cb.call(this, event);
+      } catch (error) {
+        setTimeout(() => {
+          throw error;
+        }, 0);
+      }
+    };
     const on = (this as any)['on' + type];
-    if (typeof on === 'function') on.call(this, event);
+    if (typeof on === 'function') run(on);
     const arr = this._listeners[type];
     if (arr) {
-      for (const cb of arr.slice()) cb.call(this, event);
+      for (const cb of arr.slice()) run(cb);
     }
   }
 
-  private __deliver(type: string, payload: any): void {
+  private __deliver(type: string, payload: any, transferred?: any[]): void {
     if (type === 'message') {
       // Bridge traffic is multiplexed over the message channel; intercept it
       // before it reaches the user's onmessage.
       if (payload && payload[BRIDGE] === 1) {
         this._ensureBridge().handleIncoming(payload);
+        ports.dispose(transferred);
         return;
       }
+      // The ports the message carried were rebuilt as it was decoded.
       const ev = {
         type: 'message',
         data: payload,
+        ports: ports.portsOf(transferred),
         origin: '',
         lastEventId: '',
       };
@@ -442,6 +523,8 @@ export class Worker {
         error,
       });
     } else if (type === 'messageerror') {
+      // Whatever was rebuilt of the message before it failed is closed.
+      ports.dispose(transferred);
       this.__fire('messageerror', { type: 'messageerror' });
     }
   }

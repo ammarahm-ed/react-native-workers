@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { runBridgeTests } from './src/bridgeTests';
+import { runComlinkTests } from './src/comlinkTests';
+import { runTransferablesTests } from './src/transferablesTests';
 import { runConformance } from './src/conformance';
 import { runDesktopTests } from './src/desktopTests';
 import { runPrimitivesTests } from './src/primitivesTests';
@@ -43,6 +45,8 @@ export default function App() {
       await run('primitives', runPrimitivesTests as never);
       await run('bridge', runBridgeTests as never);
       await run('desktop', runDesktopTests);
+      await run('comlink', runComlinkTests);
+      await run('transferables', runTransferablesTests);
       if (!cancelled) setDone(true);
     })();
     return () => {

@@ -23,7 +23,6 @@ class WorkerRuntimeHost {
   virtual ~WorkerRuntimeHost() = default;
 
   virtual void start(
-      std::string prelude,
       std::string code,
       std::string sourceUrl,
       InstallFn install) = 0;
