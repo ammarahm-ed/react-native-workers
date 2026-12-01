@@ -128,10 +128,16 @@ std::unique_ptr<WorkerInspectorTarget> registerWorkerInspectorTarget(
     WorkerTaskPoster poster) {
   // In a release build (or with the debugger disabled) there is nothing to
   // attach to, and creating a CDPDebugAPI would cost memory for no reason.
+#ifndef RN_WORKERS_DESKTOP
   auto& flags = jsinspector_modern::InspectorFlags::getInstance();
   if (!flags.getFuseboxEnabled()) {
     return nullptr;
   }
+#endif
+  // On desktop, react-native-gpui's prebuilt core compiles InspectorFlags as a
+  // release build, so the flag reads false even in a debug app, and its own
+  // inspector registers the app's page without asking it. A debugger-enabled
+  // build (the condition this file is compiled under) is the gate there.
 
   auto debugAPI = CDPDebugAPI::create(runtime);
   auto* debugAPIPtr = debugAPI.get();

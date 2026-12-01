@@ -97,9 +97,11 @@ real failure.
 
 ## Release builds
 
-Target registration is gated on the inspector being enabled (Fusebox), which is a
-**dev-only** flag. In a release build no `CDPDebugAPI` is created and no target is
-published — there is zero debug cost in production. Console forwarding to the host
+Target registration is compiled only into debug builds, which link the Hermes
+built with the debugger, and on iOS and Android it is also gated on the inspector
+being enabled (Fusebox), a **dev-only** flag. In a release build no `CDPDebugAPI` is
+created and no target is published — there is zero debug cost in production. This
+holds on desktop too. Console forwarding to the host
 still happens (it's cheap), so shipped diagnostics keep working.
 
 ## UIWorker

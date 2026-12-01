@@ -45,3 +45,12 @@ set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_INCLUDE_DIRS
   "${CMAKE_CURRENT_LIST_DIR}/cpp")
 set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_DEFINITIONS
   RN_WORKERS_DESKTOP=1)
+
+# Worker runtimes register as debuggable CDP targets (runtime/WorkerInspector.cpp),
+# which needs the Hermes built with the debugger. @react-native-gpui/hermes links
+# that one under exactly this condition, and the one without it otherwise, so the
+# code and the VM always agree.
+if(CMAKE_BUILD_TYPE MATCHES Debug OR REACT_NATIVE_DEBUG_OPTIMIZED)
+  set_property(GLOBAL APPEND PROPERTY RN_GPUI_APP_CPP_DEFINITIONS
+    HERMES_ENABLE_DEBUGGER=1)
+endif()

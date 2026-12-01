@@ -66,11 +66,16 @@ See [Installation](./installation#web-globals).
 They go through the `Networking` and `WebSocket` modules, so the worker needs
 `nativeModules: true`.
 
+## Debugging
+
+As on mobile, each worker is its own DevTools target in a debug build: open React
+Native DevTools from Metro and pick `Worker: <name>` in the target list. See
+[Debugging](./guides/debugging).
+
 ## What is different from mobile
 
 - **UI workers** (`UIWorker`) use the app's main thread through a desktop scheduler. They are experimental on desktop.
 - **`Blob`** is not available in a worker, as on mobile; use `SharedBuffer`.
-- **Inspector**: worker runtimes are not debug targets on desktop yet.
 
 ## Example and tests
 
