@@ -109,7 +109,7 @@ const off = calc.watch(c.state, (s) => s.count, (count) => {
 :::caution
 `state` is shared, concurrent memory: writes are last-writer-wins and propagate
 asynchronously; `state.count++` isn't atomic across runtimes. See
-[reactive state caveats](../shared-data/reactive-state#the-honesty-caveat).
+[reactive state caveats](../shared-data/reactive-state#concurrency-caveat).
 :::
 
 ## A complete example

@@ -192,6 +192,25 @@ declare function enableMultiThreadingExperimental(): boolean;
 See [Thread hopping](./guides/threads) for the rules — it buys thread affinity,
 not parallelism.
 
+## `MessageChannel` / `MessagePort`
+
+```ts
+const { port1, port2 } = new MessageChannel();
+port.postMessage(data: any, transfer?: Transferable[]): void
+port.onmessage = (event: MessageEvent) => void
+port.start(): void
+port.close(): void
+```
+
+Global in the app and in every worker, as on the web. A port is sent by putting it
+in the transfer list; it arrives in `event.ports` and wherever the data refers to
+it. Messages queue until `start()` or `onmessage` is set. `close()` closes both
+ends and fires `close` on the other one. See
+[Messaging](./guides/messaging#messagechannel-and-messageport).
+
+Native libraries can add their own transferable types: see
+[Transferables for native libraries](./guides/transferables).
+
 ## `nativeWorkerSelfTest`
 
 ```ts
@@ -208,6 +227,7 @@ Available inside every worker (no import):
 | --- | --- |
 | `self`, `postMessage`, `onmessage`, `close`, `addEventListener` | Web Worker surface |
 | `MessageEvent`, `ErrorEvent` | Event constructors |
+| `MessageChannel`, `MessagePort` | [Channels](./guides/messaging#messagechannel-and-messageport) between any two runtimes |
 | `setTimeout` / `setInterval` / `clearTimeout` / `clearInterval` | Timers |
 | `setImmediate` / `clearImmediate` / `queueMicrotask` | Immediate + microtask scheduling |
 | `structuredClone` | Structured clone |

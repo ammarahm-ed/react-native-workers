@@ -62,7 +62,7 @@ worker.postMessage(bytes, [bytes.buffer]);
 // `bytes.buffer` now belongs to the receiver — see the caveat below
 ```
 
-### Getting a genuinely zero-copy buffer
+### Getting a zero-copy buffer
 
 Whether the handoff copies depends on where the buffer came from, and this is a
 Hermes constraint rather than a choice:
@@ -74,7 +74,7 @@ Hermes constraint rather than a choice:
 
 `createTransferableBuffer(n)` is a global in every runtime (host and worker) and
 returns an ordinary `ArrayBuffer` — the only difference is that its backing store
-is one Hermes will let me move. Hermes only surrenders the store of an *external*
+is one Hermes allows the library to move. Hermes only surrenders the store of an *external*
 buffer, so a plain `new ArrayBuffer` has to be copied once before it becomes
 transferable.
 

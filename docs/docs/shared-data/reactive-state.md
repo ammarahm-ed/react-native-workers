@@ -51,7 +51,7 @@ state.tags.push('draft');
 Reads stay consistent immediately (`state.title` returns `'Report'` right away); only
 the notification is deferred.
 
-## The honesty caveat
+## Concurrency caveat
 
 `state` *looks* like a plain object, but it is **shared, concurrent, cross-thread**
 memory:

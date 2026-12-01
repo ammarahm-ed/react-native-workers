@@ -107,7 +107,7 @@ const total = parts.reduce((a, r) => ({
 Trivial, and that is the point: the expensive part was the scan, which happened
 on *n* threads at once. If your reduce is expensive, your split is wrong.
 
-## Step 6: measure with an honest baseline
+## Step 6: measure against a single-worker baseline
 
 The screen sweeps 1/2/4/8 workers. Crucially, **n=1 runs the same code path
 through one child** — same chunking, same spawn, same messaging. Comparing

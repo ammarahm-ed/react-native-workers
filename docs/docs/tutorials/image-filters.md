@@ -38,7 +38,7 @@ dst = new Uint8Array(new SharedBuffer(dstName, bytes).arrayBuffer);
 ```
 
 Whoever opens a name **first** fixes its `byteLength`; later openers get that
-size. Passing the same length from both sides keeps it honest.
+size. Passing the same length from both sides avoids a size mismatch.
 
 Two buffers, not one, because every filter reads the source and writes the
 destination. Filtering in place would mean a blur reading pixels it had already

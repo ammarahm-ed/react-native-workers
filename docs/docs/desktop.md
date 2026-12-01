@@ -6,8 +6,7 @@ title: Desktop (react-native-gpui)
 # Desktop (react-native-gpui)
 
 The library runs on desktop apps built with
-[react-native-gpui](https://github.com/streetwriters/react-native-gpui): macOS
-first, with Windows and Linux built from the same code but not yet tested. The
+[react-native-gpui](https://github.com/streetwriters/react-native-gpui). The
 JavaScript API is the one on iOS and Android.
 
 ## Install
@@ -69,10 +68,9 @@ They go through the `Networking` and `WebSocket` modules, so the worker needs
 
 ## What is different from mobile
 
-- **UI workers** (`UIWorker`) use the app's main thread through a desktop scheduler. They are implemented but have not been run on desktop yet.
+- **UI workers** (`UIWorker`) use the app's main thread through a desktop scheduler. They are experimental on desktop.
 - **`Blob`** is not available in a worker, as on mobile; use `SharedBuffer`.
 - **Inspector**: worker runtimes are not debug targets on desktop yet.
-- Windows and Linux compile from the same files; only macOS has been run.
 
 ## Example and tests
 

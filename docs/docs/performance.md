@@ -113,7 +113,9 @@ Every worker runs a prelude before your code: the JS that builds `self`, `postMe
 | iPhone XS Max | 11.7 ms | 0.19 ms |
 | Mac (desktop build) | 4.1 ms | 0.07 ms |
 
-Debug builds run the prelude from source, so worker code stays readable in the debugger. A build with no `hermesc` or no `node` falls back to source too. It does not fail.
+Debug builds run the prelude from source, so worker code stays readable in the debugger. A build with no `hermesc` or no `node` falls back to source too. It does not fail. A runtime that refuses the bytecode (another Hermes version) logs one warning and runs the source.
+
+To measure it, set `RNWORKERS_TIMING=1` in the app's environment (on Android, `adb shell setprop debug.rnworkers.timing 1` and restart the app). Each worker then logs its prelude time and the form it ran (`bytecode` or `source`), plus its startup stages, to logcat, os_log and stderr. `RNWORKERS_BYTECODE=0` (`debug.rnworkers.bytecode 0`) runs the source, to compare.
 
 ## The floor
 

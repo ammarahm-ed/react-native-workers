@@ -56,7 +56,7 @@ timers and Promises, and the same native modules you already use.
 ## Desktop
 
 On [react-native-gpui](https://github.com/streetwriters/react-native-gpui) apps
-(macOS first) the same `Worker` API runs one Hermes runtime per worker thread,
+the same `Worker` API runs one Hermes runtime per worker thread,
 with worker files bundled by the desktop CLI's release build. See
 [Desktop](https://ammarahm-ed.github.io/react-native-workers/docs/desktop).
 
@@ -301,7 +301,10 @@ access with a message naming the export, instead of being silently `undefined`.
 Structured clone (objects, arrays, cycles, typed arrays, `ArrayBuffer`, `Date`,
 `Map`, `Set`, `RegExp`, `Error`, `BigInt`), `self` / `postMessage` / `onmessage` /
 `close` / `addEventListener`, timers, Promises, `structuredClone`, error
-propagation to `onerror`, `terminate`, worker isolation, and `NativeEventEmitter`.
+propagation to `onerror`, `terminate`, worker isolation, `NativeEventEmitter`,
+`MessageChannel` / `MessagePort`, and [Comlink](https://github.com/GoogleChromeLabs/comlink)
+with no adapter. Native libraries can make their own objects transferable by
+vendoring one header ([Transferables](https://ammarahm-ed.github.io/react-native-workers/docs/guides/transferables)).
 
 Binary data transfers instead of copying: `postMessage(v, [buf])` moves the
 backing store, and `createTransferableBuffer(n)` gives you a buffer that's

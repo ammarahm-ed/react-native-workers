@@ -10,228 +10,216 @@ This library runs a second JavaScript runtime inside an app whose native layer w
 written on the assumption that there is exactly one. Most of what follows exists
 because of that single mismatch.
 
-None of it is hidden in the source, so it should not be hidden here either. Each
-entry says **what** I do, **why** it is necessary, **what it costs you**, and
-**what upstream change would let me delete it**. If you maintain React Native,
-Hermes, or Expo, the last line of each section is the ask.
-
-Nothing here is a complaint. These are all reasonable designs for the
-single-runtime case that I happen to be standing outside of.
+Each entry says **what** the library does, **why** it is necessary, **what it
+costs** an app, and **what upstream change would remove it**. For React Native,
+Hermes and Expo maintainers, the last line of each section is the request.
 
 ---
 
 ## Simulated `ArrayBuffer` transfer
 
-**What I do.** `postMessage(value, [buffer])` moves the buffer's backing store
-instead of copying it. Afterwards the library records the buffer as transferred in
-a side table, refuses to clone or re-transfer it, and reports `buffer.detached ===
-true` through a getter composed with the engine's own. The optional
+**What it does.** `postMessage(value, [buffer])` moves the buffer's backing store
+instead of copying it. The library then records the buffer as transferred in a side
+table, refuses to clone or re-transfer it, and reports `buffer.detached === true`
+through a getter composed with the engine's own. The optional
 [`enableTransferGuard()`](/docs/guides/messaging#after-you-transfer) patches
 `Uint8Array`, `DataView` and `%TypedArray%.prototype` so *new* reads and writes
 throw.
 
-**Why.** JSI has no detach API, and Hermes does not export `JSArrayBuffer::detach`
-— I checked the dynamic symbol table, it is one of roughly 302 exported symbols
-and detach is not among them. ES2024's `ArrayBuffer.prototype.transfer` is not
-implemented in Hermes either. So the buffer cannot actually be neutered; I can
-only refuse to participate in its reuse.
+**Why.** JSI has no detach API, and Hermes does not export `JSArrayBuffer::detach`:
+it is not among the roughly 302 symbols in Hermes's dynamic symbol table. ES2024's
+`ArrayBuffer.prototype.transfer` is not implemented in Hermes either. The buffer
+cannot be neutered; the library can only refuse to reuse it.
 
-**What it costs you.** Use-after-transfer is a data race rather than a thrown
-error, unless you opt into the guard. Even with the guard on, indexed access
-through a view created *before* the transfer cannot be intercepted — that needs a
-`Proxy` per view, which would tax every element access.
+**What it costs.** Use after transfer is a data race rather than a thrown error,
+unless the guard is on. Even with the guard, indexed access through a view created
+*before* the transfer cannot be intercepted: that needs a `Proxy` per view, which
+would tax every element access.
 
 **What would remove it.** Any one of: a JSI `detachArrayBuffer` hook; Hermes
 exporting `JSArrayBuffer::detach`; or Hermes implementing
-`ArrayBuffer.prototype.transfer`. With real detach, the side table, the composed
-getter and the entire guard delete themselves.
+`ArrayBuffer.prototype.transfer`. With a real detach, the side table, the composed
+getter and the guard are no longer needed.
 
 ## `createTransferableBuffer`
 
-**What I do.** Provide a global that returns an `ArrayBuffer` backed by a store I
-own, and document that transferring one of those is zero-copy while transferring a
-plain `new ArrayBuffer(n)` copies once.
+**What it does.** A global that returns an `ArrayBuffer` backed by a store the
+library owns. Transferring one of those is zero-copy; transferring a plain
+`new ArrayBuffer(n)` copies once.
 
-**Why.** Hermes only hands back the backing store of an *external* buffer — one
-created through `createArrayBuffer(MutableBuffer)`. For an engine-internal buffer
-it returns `nullptr`, so the first hop has to copy.
+**Why.** Hermes only hands back the backing store of an *external* buffer, one
+created through `createArrayBuffer(MutableBuffer)`. For an engine-internal buffer it
+returns `nullptr`, so the first hop has to copy.
 
-**What it costs you.** An unfamiliar allocation function in the hot path, and a
-performance cliff that depends on where the buffer was born rather than on what you
-do with it.
+**What it costs.** An extra allocation function in the hot path, and a performance
+difference that depends on where the buffer was created rather than on how it is
+used.
 
 **What would remove it.** Hermes exposing the store of internal `ArrayBuffer`s, or
 `jsi::Runtime::tryGetMutableBuffer` succeeding for them. (`tryGetMutableBuffer`
-exists from RN 0.86; on 0.81–0.85 I detect it with a template probe, which is why
-the codec is templated on the runtime type at all.)
+exists from RN 0.86; on 0.81–0.85 it is detected with a template probe, which is why
+the codec is templated on the runtime type.)
 
 ## A per-worker device-event emitter (Android)
 
-**What I do.** `WorkerReactContext.getJSModule()` returns a `java.lang.reflect.Proxy`
-implementing whichever `RCTDeviceEventEmitter` interface the caller asked for,
-matched **by simple name**, and marshals the event straight into the worker's own
-`global.__rctDeviceEventEmitter`.
+**What it does.** `WorkerReactContext.getJSModule()` returns a
+`java.lang.reflect.Proxy` implementing whichever `RCTDeviceEventEmitter` interface
+the caller asked for, matched **by simple name**, and marshals the event straight
+into the worker's own `global.__rctDeviceEventEmitter`.
 
-**Why.** Two things at once. First, `ReactContext.emitDeviceEvent` resolves the
-emitter through `getJSModule`, and left alone that dispatches a worker module's
-events on the *host* runtime — then copies them back out to the worker. That is a
-JS-thread round trip plus a structured-clone copy for every event, including every
-chunk of an HTTP response. Second, RN moved the interface: 0.81–0.85 ask for
+**Why.** Two reasons. First, `ReactContext.emitDeviceEvent` resolves the emitter
+through `getJSModule`; left alone, that dispatches a worker module's events on the
+*host* runtime and copies them back out to the worker: a JS-thread round trip plus a
+structured-clone copy for every event, including every chunk of an HTTP response.
+Second, RN moved the interface: 0.81–0.85 ask for
 `DeviceEventManagerModule.RCTDeviceEventEmitter`, 0.86 asks for
 `ReactContext.RCTDeviceEventEmitter`, and the two are distinct types. Implementing
-either one statically fails `isInstance` on the versions that ask for the other —
-silently, with the events simply going elsewhere.
+either one statically fails `isInstance` on the versions that ask for the other, and
+the events silently go elsewhere.
 
-**What it costs you.** A reflective proxy on the event path, and a name-matching
-rule that would not notice a *renamed* interface until events stopped arriving.
+**What it costs.** A reflective proxy on the event path, and a name-matching rule
+that would not notice a *renamed* interface until events stopped arriving.
 
 **What would remove it.** A stable, public emitter interface that does not move
-between packages — or, better, `ReactContext` exposing an overridable hook for
-"where do device events for this context go".
+between packages, or `ReactContext` exposing an overridable hook for where device
+events for a context go.
 
 ## A worker-local `ReactContext` (Android)
 
-**What I do.** Every worker gets a `WorkerReactContext` that reports **that
+**What it does.** Every worker gets a `WorkerReactContext` that reports **that
 worker's** `javaScriptContextHolder`, `jsCallInvokerHolder`, `runtimeExecutor`, JS
-queue, native-modules queue, and peer modules — delegating everything else to the
+queue, native-modules queue and peer modules, and delegates everything else to the
 host context.
 
-**Why.** The common library idiom is `install(context.javaScriptContextHolder.get(),
-context.jsCallInvokerHolder)`, which assumes one runtime per app. Handed the host
-context, a library installs its JSI bindings onto the *host* global and then fails
-its own `isLoaded()` check inside the worker. The queue and peer-module accessors
-are the same story: answered by the host, a worker module asserts against the
-host's NativeModules thread and reaches the host's instance of its peer.
+**Why.** The common library idiom is
+`install(context.javaScriptContextHolder.get(), context.jsCallInvokerHolder)`, which
+assumes one runtime per app. Given the host context, a library installs its JSI
+bindings onto the *host* global and then fails its own `isLoaded()` check inside the
+worker. The queue and peer-module accessors are the same: answered by the host, a
+worker module asserts against the host's NativeModules thread and reaches the host's
+instance of its peer.
 
-**What it costs you.** A parallel context implementation that has to track what RN
-adds to `ReactContext` — see the next entry.
+**What it costs.** A parallel context implementation that has to track what RN adds
+to `ReactContext` (see the next entry).
 
 **What would remove it.** First-class multi-runtime support in RN: a module
 registry and queue configuration scoped per runtime rather than per app.
 
 ## Version-selected Kotlin source sets
 
-**What I do.** `WorkerReactContext` is abstract; the concrete subclass lives in
+**What it does.** `WorkerReactContext` is abstract; the concrete subclass lives in
 either `src/rn87/java` or `src/rnLegacy/java`, and `build.gradle` picks one by
-resolving the consumer's React Native version.
+resolving the app's React Native version.
 
 **Why.** RN 0.87 added an abstract `ReactContext.getRuntimeExecutor()`. A subclass
-that overrides it fails to compile on 0.81–0.86; one that doesn't fails to compile
-on 0.87.
+that overrides it fails to compile on 0.81–0.86; one that doesn't fails to compile on
+0.87.
 
-**What it costs you.** Nothing at runtime. It costs *me* a build-time version probe
-that silently defaults to the legacy variant if it can't resolve a version.
+**What it costs.** Nothing at runtime. The build-time version probe defaults to the
+legacy variant if it can't resolve a version.
 
 **What would remove it.** New members on `ReactContext` arriving with a default
 implementation rather than as `abstract`.
 
 ## Reflection into Expo's installer
 
-**What I do.** On Android, `installJsiForWorkerRuntime()` tries SDK 57's
+**What it does.** On Android, `installJsiForWorkerRuntime()` tries SDK 57's
 `MainRuntimeInstaller(runtime).install(ptr, executor)`, falls back to SDK 54–56's
-`JSIContext().installJSIForBridgeless(...)`, and **no-ops gracefully** on an
-unknown future API. On iOS I allocate Expo's runtime class by name
+`JSIContext().installJSIForBridgeless(...)`, and **does nothing** on an unknown
+future API. On iOS, Expo's runtime class is allocated by name
 (`NSClassFromString("EXRuntime")`) because `ExpoRuntime` is a `final` Swift class
 with no ObjC header.
 
 **Why.** Expo has moved its JSI surface twice since SDK 54, and none of these are
-public API for "install into a runtime that isn't the app's main one".
+public API for installing into a runtime that isn't the app's main one.
 
-**What it costs you.** On an SDK I haven't seen, `global.expo` is absent in the
-worker and the build stays green — a silent degrade, logged but not fatal. That
-trade is deliberate: the alternative is refusing to compile against a newer Expo.
+**What it costs.** On an unknown SDK, `global.expo` is absent in the worker and the
+build still succeeds: the missing installer is logged, not fatal. The alternative
+would be failing to compile against a newer Expo.
 
-**What would remove it.** A supported Expo API for building an `AppContext` bound
-to a caller-provided runtime. The pieces exist internally; they are just not
-public.
+**What would remove it.** A supported Expo API for building an `AppContext` bound to
+a caller-provided runtime. The pieces exist internally but are not public.
 
 :::note[Expo SDK 56+ on iOS uses the forwarding installer]
 On SDK 56+, `AppContext._runtime` became private and was replaced by a public
 `setRuntime(_:scheduler:dispatch:)`. Adopting it would give those SDKs a real
-per-worker `AppContext`; until that is done and device-verified per SDK, iOS
-SDK 56+ falls back to the forwarding installer, where module JS objects live on
-the main runtime. Android is unaffected — it builds a real per-worker `AppContext`
-on every SDK.
+per-worker `AppContext`; until then, iOS SDK 56+ uses the forwarding installer,
+where module JS objects live on the main runtime. Android builds a real per-worker
+`AppContext` on every SDK.
 :::
 
 ## Hand-building `RCTNetworking` and `RCTImageLoader` (iOS)
 
-**What I do.** The worker's TurboModule delegate special-cases exactly these two
+**What it does.** The worker's TurboModule delegate special-cases exactly these two
 classes and constructs them with the same dependency-provider blocks
 `RCTAppSetupUtils` uses, resolved from the *worker's* module registry.
 
 **Why.** Both take their dependency lists through initializer injection and fall
-back to `self.bridge` — and bridgeless has no bridge. The host app never notices
-because `RCTAppSetupUtils` injects them on its behalf. A worker that built them
-with `[moduleClass new]` got an empty handler list, which is why XHR and `fetch`
-inside an iOS worker failed with *"No suitable URL request handler found"* until
-recently.
+back to `self.bridge`, and bridgeless has no bridge. The host app is unaffected
+because `RCTAppSetupUtils` injects them for it. Built with `[moduleClass new]`, a
+worker's instance has an empty handler list, and XHR and `fetch` fail with *"No
+suitable URL request handler found"*.
 
-**What it costs you.** A copy of RN's list that has to be kept in step with it. If
-RN adds a third such module, a worker gets a broken instance of it and I find out
-from a bug report.
+**What it costs.** A copy of RN's list that has to be kept in step with it. A third
+such module added by RN would be broken in a worker until it is added here.
 
-**What would remove it.** RN exposing the setup path as public API — the
-`RCTAppSetupDefaultModuleFromClass` logic is exactly right, it just isn't reachable
-— or those modules resolving their dependencies from the module registry
+**What would remove it.** RN exposing the setup path as public API (the
+`RCTAppSetupDefaultModuleFromClass` logic is what is needed, but it isn't
+reachable), or those modules resolving their dependencies from the module registry
 themselves.
 
 ## Linker-retention anchors
 
-**What I do.** Installers that would otherwise be reached only through a
+**What it does.** Installers that would otherwise be reached only through a
 `+load`/`__attribute__((constructor))` are called explicitly from a symbol that is
 always referenced.
 
 **Why.** A static archive drops object files nothing references, taking their
-constructors with them. I shipped this bug twice: an autorelease-pool fix that
-linked out and let the same crash return byte-for-byte identical.
+constructors with them. A fix that lives only in such a constructor can be linked
+out, and a green build does not show it.
 
-**What it costs you.** Nothing, once it works. It cost me two debugging cycles,
-because a green build says nothing about whether your code is in the binary.
+**What it costs.** Nothing.
 
-**What would remove it.** Nothing upstream — this is how static linking works. It
-is here so the pattern is recognisable if you see a similar file.
+**What would remove it.** Nothing upstream: this is how static linking works. It is
+listed so the pattern is recognisable.
 
 ## Worker module denylist
 
-**What I do.** Certain modules are never constructed inside a worker (the UI
-manager and friends), and `getFabricUIManager()` returns `null` there.
+**What it does.** Certain modules are never constructed inside a worker (the UI
+manager and its neighbours), and `getFabricUIManager()` returns `null` there.
 
-**Why.** A worker is headless by design and those modules assume the main runtime
+**Why.** A worker is headless by design, and those modules assume the main runtime
 and the RN JS thread.
 
-**What it costs you.** A `getEnforcing()` for one of them fails inside a worker
-rather than returning something subtly broken. I think loud is right here.
+**What it costs.** A `getEnforcing()` for one of them fails inside a worker, rather
+than returning an instance that misbehaves later.
 
-**What would remove it.** Nothing — this one is intentional and will stay.
+**What would remove it.** Nothing: this is intentional.
 
 ## Test-harness only: the `fmt` patch
 
-**What I do.** The compatibility matrix rewrites `FMT_CONSTEVAL` in the *scaffolded
-test app's* fmt headers when building RN 0.81/0.82 on iOS.
+**What it does.** The compatibility matrix rewrites `FMT_CONSTEVAL` in the
+*scaffolded test app's* fmt headers when building RN 0.81/0.82 on iOS.
 
 **Why.** Those versions vendor an fmt whose format-string check is `consteval`,
-which Xcode ≥ 26.2 rejects. Without the patch the two oldest supported versions
-cannot be built on a current toolchain, which would leave them permanently
-unverified on iOS.
+which Xcode ≥ 26.2 rejects. Without the patch, the two oldest supported versions
+cannot be built on a current toolchain, and the matrix could not cover them on iOS.
 
-**What it costs you.** Nothing — this never runs in your app, only in
-`.matrix/` scaffolds. It does **not** make RN 0.81/0.82 buildable for you: on those
-versions you still need Xcode ≤ 26.1.
+**What it costs.** Nothing: it never runs in an app, only in `.matrix/` scaffolds.
+It does **not** make RN 0.81/0.82 buildable for apps: on those versions Xcode ≤ 26.1
+is still required.
 
-**What would remove it.** RN 0.81/0.82 backporting a newer fmt, which is unlikely
-for versions that old. Realistically this disappears when those versions leave my
-support range.
+**What would remove it.** RN 0.81/0.82 backporting a newer fmt, or those versions
+leaving the supported range.
 
 ---
 
-## Things people assume are hacks but aren't
+## Things that look like hacks but aren't
 
-- **`RN$Bridgeless = true` in a worker.** Workers genuinely are bridgeless, like
-  the host. The flag makes `TurboModuleBinding::install` provide the
-  `nativeModuleProxy` that serves both TurboModules and legacy modules.
+- **`RN$Bridgeless = true` in a worker.** Workers are bridgeless, like the host. The
+  flag makes `TurboModuleBinding::install` provide the `nativeModuleProxy` that
+  serves both TurboModules and legacy modules.
 - **The worker's own native-modules queue.** This mirrors what RN does on the host,
   where module methods run on the NativeModules queue rather than the JS thread.
-  Running them inline on the worker's JS thread was the anomaly.
 - **`RCTModuleRegistry` pointed at the worker's `TurboModuleManager`.** That is the
-  sanctioned API (`setTurboModuleRegistry`), used exactly as intended.
+  sanctioned API (`setTurboModuleRegistry`), used as intended.
